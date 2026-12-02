@@ -1,0 +1,565 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  Plus,
+  Play,
+  Pause,
+  Users,
+  Mail,
+  Clock,
+  CheckCircle2,
+  Sparkles,
+  Upload,
+  Eye,
+  ChevronRight,
+  ChevronLeft,
+} from 'lucide-react';
+import Papa from 'papaparse';
+import { MOCK_CAMPAIGNS, MOCK_LEADS, MOCK_SENDING_ACCOUNTS } from '@/lib/mock-data';
+import { Campaign } from '@/lib/types';
+import { parseTemplate } from '@/lib/spintax';
+
+const STEPS = [
+  { num: 1, title: 'Chọn tệp khách hàng', icon: Users },
+  { num: 2, title: 'Soạn chuỗi Email', icon: Mail },
+  { num: 3, title: 'Hộp thư & Lịch gửi', icon: Clock },
+  { num: 4, title: 'Kiểm tra & Khởi chạy', icon: CheckCircle2 },
+];
+
+export default function CampaignsPage() {
+  const [campaigns, setCampaigns] = useState<Campaign[]>(MOCK_CAMPAIGNS);
+  const [showWizard, setShowWizard] = useState(false);
+  const [wizardStep, setWizardStep] = useState(1);
+
+  // Wizard State
+  const [name, setName] = useState('Chiến dịch Tiếp cận Buyer Mỹ Q1/2027');
+  const [targetType, setTargetType] = useState<'buyer' | 'supplier'>('buyer');
+  const [importedCount, setImportedCount] = useState<number>(0);
+  const [subject1, setSubject1] = useState(
+    '{Nguồn cung|Nhà máy} {{product_category}} đạt chuẩn FDA cho {{Tên_Công_Ty}}'
+  );
+  const [body1, setBody1] = useState(
+    '{Chào|Xin chào} {{first_name}},\n\nTôi thấy {{Tên_Công_Ty}} đang nhập khẩu mã HS {{Mã_HS}}. Hiện Vexim có sẵn danh sách nhà máy Việt Nam đạt chuẩn FDA/FSC với giá FOB tối ưu.\n\nAnh/chị có muốn nhận báo giá mẫu tuần này không?'
+  );
+  const [delayDays2, setDelayDays2] = useState(3);
+  const [subject2, setSubject2] = useState('Re: {Nguồn cung|Nhà máy} {{product_category}}');
+  const [body2, setBody2] = useState(
+    '{Chào|Gửi} {{first_name}},\n\nTôi xin phép nhắc lại email trước về nguồn hàng mã HS {{Mã_HS}} cho {{Tên_Công_Ty}}.'
+  );
+  const [spintaxPreview, setSpintaxPreview] = useState<{ subject: string; body: string } | null>(
+    null
+  );
+  const [selectedAccounts, setSelectedAccounts] = useState<string[]>(['acc-1', 'acc-3']);
+  const [startHour, setStartHour] = useState(8);
+  const [endHour, setEndHour] = useState(17);
+  const [minDelaySec, setMinDelaySec] = useState(240);
+  const [maxDelaySec, setMaxDelaySec] = useState(600);
+
+  const satelliteAccounts = MOCK_SENDING_ACCOUNTS.filter(
+    (a) => a.account_type === 'outreach_satellite'
+  );
+
+  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        setImportedCount(results.data.length);
+      },
+    });
+  };
+
+  const handlePreviewSpintax = () => {
+    const sampleLead = MOCK_LEADS.find((l) => l.role_type === targetType) || MOCK_LEADS[0];
+    setSpintaxPreview({
+      subject: parseTemplate(subject1, sampleLead),
+      body: parseTemplate(body1, sampleLead),
+    });
+  };
+
+  const insertVariable = (token: string) => {
+    setBody1((prev) => `${prev} ${token}`);
+  };
+
+  const toggleAccount = (id: string) => {
+    setSelectedAccounts((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleLaunchCampaign = () => {
+    const newCamp: Campaign = {
+      id: `camp-${Date.now()}`,
+      name,
+      target_type: targetType,
+      status: 'active',
+      sending_account_ids: selectedAccounts,
+      schedule_days: [1, 2, 3, 4, 5],
+      start_hour: startHour,
+      end_hour: endHour,
+      target_timezone: targetType === 'buyer' ? 'America/New_York' : 'Asia/Ho_Chi_Minh',
+      min_delay_seconds: minDelaySec,
+      max_delay_seconds: maxDelaySec,
+      stop_on_reply: true,
+      plain_text_only: true,
+      leads_count: importedCount || MOCK_LEADS.filter((l) => l.role_type === targetType).length,
+      sent_count: 0,
+      replied_count: 0,
+    };
+    setCampaigns((prev) => [newCamp, ...prev]);
+    setShowWizard(false);
+    setWizardStep(1);
+  };
+
+  const toggleCampaignStatus = (id: string) => {
+    setCampaigns((prev) =>
+      prev.map((c) =>
+        c.id === id ? { ...c, status: c.status === 'active' ? 'paused' : 'active' } : c
+      )
+    );
+  };
+
+  const estimatedDailyCapacity = selectedAccounts.reduce((sum, id) => {
+    const acc = satelliteAccounts.find((a) => a.id === id);
+    return sum + (acc?.daily_limit || 30);
+  }, 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Quản lý Chiến dịch (Campaign Builder)
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Thiết lập chuỗi email follow-up tự động, xoay vòng hộp thư vệ tinh và tự dừng khi khách trả lời.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowWizard(!showWizard)}
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+        >
+          <Plus className="h-4 w-4" />
+          {showWizard ? 'Đóng trình tạo' : 'Tạo chiến dịch mới'}
+        </button>
+      </div>
+
+      {/* 4-Step Campaign Wizard */}
+      {showWizard && (
+        <div className="rounded-2xl border border-blue-200 bg-white p-6 shadow-sm">
+          {/* Stepper */}
+          <div className="mb-6 grid grid-cols-2 gap-3 border-b border-slate-100 pb-5 sm:grid-cols-4">
+            {STEPS.map((s) => {
+              const Icon = s.icon;
+              const active = wizardStep === s.num;
+              const done = wizardStep > s.num;
+              return (
+                <button
+                  key={s.num}
+                  onClick={() => setWizardStep(s.num)}
+                  className={`flex items-center gap-2.5 rounded-xl p-2.5 text-left transition-colors ${
+                    active
+                      ? 'bg-blue-50 text-blue-700'
+                      : done
+                        ? 'text-emerald-700'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  <div
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : done
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {s.num}
+                  </div>
+                  <div className="text-xs font-semibold">{s.title}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Step 1 */}
+          {wizardStep === 1 && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Tên chiến dịch
+                </label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Đối tượng mục tiêu
+                  </label>
+                  <div className="mt-1.5 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTargetType('buyer')}
+                      className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium ${
+                        targetType === 'buyer'
+                          ? 'border-blue-600 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      Buyer Quốc tế (Mỹ/EU)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTargetType('supplier')}
+                      className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium ${
+                        targetType === 'supplier'
+                          ? 'border-orange-500 bg-orange-50 text-orange-700'
+                          : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      Supplier Việt Nam
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Hoặc kéo thả file CSV để Import nhanh
+                  </label>
+                  <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                    <Upload className="h-4 w-4 text-slate-400" />
+                    {importedCount > 0
+                      ? `Đã nhận ${importedCount} khách hàng từ CSV`
+                      : 'Chọn file .CSV danh sách khách hàng'}
+                    <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 2 */}
+          {wizardStep === 2 && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-slate-200 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-bold text-blue-700 uppercase">
+                    Ngày 1: Email mở đầu
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['{{Tên_Công_Ty}}', '{{Mã_HS}}', '{{first_name}}'].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => insertVariable(v)}
+                        className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-200"
+                      >
+                        + {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  value={subject1}
+                  onChange={(e) => setSubject1(e.target.value)}
+                  placeholder="Tiêu đề email (hỗ trợ Spintax {A|B})..."
+                  className="mb-2.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
+                />
+                <textarea
+                  rows={4}
+                  value={body1}
+                  onChange={(e) => setBody1(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
+                />
+                <div className="mt-2.5 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={handlePreviewSpintax}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-100"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Xem trước ngẫu nhiên (Preview Spintax)
+                  </button>
+                </div>
+
+                {spintaxPreview && (
+                  <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/50 p-3.5 text-xs">
+                    <div className="font-semibold text-violet-900">
+                      Tiêu đề: {spintaxPreview.subject}
+                    </div>
+                    <div className="mt-1.5 whitespace-pre-line text-slate-700">
+                      {spintaxPreview.body}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-4">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="text-xs font-bold text-slate-700 uppercase">
+                    Bước 2: Email nhắc lần 1
+                  </span>
+                  <span className="text-xs text-slate-500">Chờ</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={14}
+                    value={delayDays2}
+                    onChange={(e) => setDelayDays2(Number(e.target.value))}
+                    className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xs font-semibold"
+                  />
+                  <span className="text-xs text-slate-500">ngày sau Email 1</span>
+                </div>
+                <input
+                  value={subject2}
+                  onChange={(e) => setSubject2(e.target.value)}
+                  className="mb-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={body2}
+                  onChange={(e) => setBody2(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Step 3 */}
+          {wizardStep === 3 && (
+            <div className="space-y-5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Chọn các hộp thư vệ tinh tham gia xoay vòng
+                </label>
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {satelliteAccounts.map((acc) => {
+                    const checked = selectedAccounts.includes(acc.id);
+                    return (
+                      <label
+                        key={acc.id}
+                        className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 ${
+                          checked ? 'border-blue-600 bg-blue-50/60' : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAccount(acc.id)}
+                            className="h-4 w-4 rounded text-blue-600"
+                          />
+                          <div>
+                            <div className="text-sm font-medium text-slate-900">{acc.email}</div>
+                            <div className="text-xs text-slate-500">
+                              Giới hạn: {acc.daily_limit} mail/ngày · Health {acc.health_score}%
+                            </div>
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Khung giờ gửi (theo múi giờ khách hàng)
+                  </div>
+                  <div className="mt-2 flex items-center gap-3 text-sm">
+                    <span>Từ</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={startHour}
+                      onChange={(e) => setStartHour(Number(e.target.value))}
+                      className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center font-semibold"
+                    />
+                    <span>giờ đến</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={endHour}
+                      onChange={(e) => setEndHour(Number(e.target.value))}
+                      className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center font-semibold"
+                    />
+                    <span>giờ</span>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-4">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Khoảng nghỉ ngẫu nhiên giữa các email (giây)
+                  </div>
+                  <div className="mt-2 flex items-center gap-3 text-sm">
+                    <input
+                      type="number"
+                      value={minDelaySec}
+                      onChange={(e) => setMinDelaySec(Number(e.target.value))}
+                      className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-center font-semibold"
+                    />
+                    <span>—</span>
+                    <input
+                      type="number"
+                      value={maxDelaySec}
+                      onChange={(e) => setMaxDelaySec(Number(e.target.value))}
+                      className="w-20 rounded-lg border border-slate-200 px-2 py-1 text-center font-semibold"
+                    />
+                    <span>giây</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 4 */}
+          {wizardStep === 4 && (
+            <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-5">
+              <div className="flex items-center gap-2 text-base font-bold text-emerald-900">
+                <Sparkles className="h-5 w-5 text-emerald-600" />
+                Tóm tắt cấu hình an toàn trước khi chạy
+              </div>
+              <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs text-slate-500">Hộp thư xoay vòng</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {selectedAccounts.length} hộp thư
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs text-slate-500">Công suất an toàn tối đa</div>
+                  <div className="mt-1 text-lg font-bold text-emerald-600">
+                    {estimatedDailyCapacity} email / ngày
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs text-slate-500">Tự động dừng khi có Reply</div>
+                  <div className="mt-1 text-lg font-bold text-blue-600">Đang bật</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Wizard Footer */}
+          <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              disabled={wizardStep === 1}
+              onClick={() => setWizardStep((s) => s - 1)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Quay lại
+            </button>
+
+            {wizardStep < 4 ? (
+              <button
+                type="button"
+                onClick={() => setWizardStep((s) => s + 1)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                Tiếp theo
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleLaunchCampaign}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                <Play className="h-4 w-4" />
+                Bật Chiến Dịch Ngay
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Campaigns List */}
+      <div className="grid grid-cols-1 gap-4">
+        {campaigns.map((camp) => {
+          const isActive = camp.status === 'active';
+          const replyRate =
+            camp.sent_count && camp.sent_count > 0
+              ? (((camp.replied_count || 0) / camp.sent_count) * 100).toFixed(1)
+              : '0.0';
+
+          return (
+            <div
+              key={camp.id}
+              className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      isActive
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    {isActive ? 'Đang chạy' : 'Tạm dừng'}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                    {camp.target_type === 'buyer' ? 'Buyer Quốc tế' : 'Supplier VN'}
+                  </span>
+                </div>
+                <h3 className="text-base font-bold text-slate-900">{camp.name}</h3>
+                <p className="text-xs text-slate-500">
+                  Khung giờ: {camp.start_hour}:00 – {camp.end_hour}:00 ({camp.target_timezone}) ·{' '}
+                  {camp.sending_account_ids.length} hộp thư xoay vòng
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-6">
+                <div className="text-center">
+                  <div className="text-xs text-slate-500">Đã gửi</div>
+                  <div className="text-base font-bold text-slate-900">
+                    {camp.sent_count || 0} / {camp.leads_count || 0}
+                  </div>
+                </div>
+                <div className="text-center">
+                  <div className="text-xs text-slate-500">Phản hồi</div>
+                  <div className="text-base font-bold text-emerald-600">
+                    {camp.replied_count || 0} ({replyRate}%)
+                  </div>
+                </div>
+                <button
+                  onClick={() => toggleCampaignStatus(camp.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                    isActive
+                      ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      : 'bg-blue-600 text-white hover:bg-blue-700'
+                  }`}
+                >
+                  {isActive ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5" />
+                      Tạm dừng
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5" />
+                      Tiếp tục
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
