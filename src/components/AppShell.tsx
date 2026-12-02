@@ -14,6 +14,7 @@ import {
   LogOut,
   ShieldCheck,
   UserCog,
+  NotebookText,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { SessionUser } from '@/lib/auth';
@@ -34,6 +35,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [checkedAuth, setCheckedAuth] = useState(false);
 
   const isLoginPage = pathname === '/login';
+  const isGuidePage = pathname.startsWith('/huong-dan');
 
   useEffect(() => {
     if (isLoginPage) {
@@ -92,13 +94,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <span className="font-bold tracking-tight text-slate-900">Vexim Mail</span>
         </div>
-        <button
-          onClick={() => setMobileOpen(!mobileOpen)}
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
-          aria-label="Mở menu"
-        >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        <div className="flex items-center gap-1">
+          <Link
+            href="/huong-dan"
+            onClick={() => setMobileOpen(false)}
+            className={`rounded-lg p-2 hover:bg-slate-100 ${
+              isGuidePage ? 'text-blue-600' : 'text-slate-600'
+            }`}
+            aria-label="Hướng dẫn sử dụng"
+            title="Hướng dẫn sử dụng"
+          >
+            <NotebookText className="h-5 w-5" />
+          </Link>
+          <button
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+            aria-label="Mở menu"
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Sidebar */}
@@ -192,7 +207,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 pt-14 lg:pt-0">
+      <main className="min-w-0 flex-1 pt-14 lg:pt-0">
+        {/* Desktop Header */}
+        <header className="sticky top-0 z-20 hidden h-16 items-center justify-end gap-3 border-b border-slate-200 bg-white/90 px-8 backdrop-blur lg:flex">
+          <Link
+            href="/huong-dan"
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors ${
+              isGuidePage
+                ? 'border-blue-200 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <NotebookText className={`h-4 w-4 ${isGuidePage ? 'text-blue-600' : 'text-slate-500'}`} />
+            Hướng dẫn sử dụng
+          </Link>
+        </header>
         <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</div>
       </main>
     </div>
