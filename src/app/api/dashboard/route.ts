@@ -1,7 +1,9 @@
-import { NextResponse } from 'next/server';
+import { connection, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
 
 export async function GET() {
+  // Luôn đọc dữ liệu mới, không dùng bản dựng sẵn lúc build
+  await connection();
   if (!isDatabaseConfigured()) {
     return NextResponse.json({
       configured: false,

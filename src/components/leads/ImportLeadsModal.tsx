@@ -42,7 +42,14 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
-export function ImportLeadsModal({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
+export function ImportLeadsModal({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void;
+  /** Gọi sau khi import xong, kèm danh sách email hợp lệ trong file (cả email đã có sẵn). */
+  onImported: (emails: string[]) => void;
+}) {
   const [stage, setStage] = useState<Stage>('pick');
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
@@ -157,7 +164,7 @@ export function ImportLeadsModal({ onClose, onImported }: { onClose: () => void;
     }
     setResult(total);
     setStage('done');
-    onImported();
+    onImported(validRows.map((r) => r.lead.email));
   };
 
   const previewRows = rows.slice(0, 8);
