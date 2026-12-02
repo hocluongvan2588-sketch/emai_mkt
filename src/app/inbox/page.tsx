@@ -12,7 +12,6 @@ import {
   Loader2,
   Mail,
 } from 'lucide-react';
-import { MOCK_THREADS } from '@/lib/mock-data';
 import { EmailThread } from '@/lib/types';
 import { createSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 
@@ -27,13 +26,25 @@ const FILTER_TABS: { id: InboxFilter; label: string }[] = [
 ];
 
 export default function MasterInboxPage() {
-  const [threads, setThreads] = useState<EmailThread[]>(MOCK_THREADS);
+  const [threads, setThreads] = useState<EmailThread[]>([]);
   const [activeFilter, setActiveFilter] = useState<InboxFilter>('all');
-  const [selectedId, setSelectedId] = useState<string>(MOCK_THREADS[0]?.id || '');
+  const [selectedId, setSelectedId] = useState<string>('');
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [generatingInvite, setGeneratingInvite] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/inbox')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.threads)) {
+          setThreads(data.threads);
+          if (data.threads[0]?.id) setSelectedId(data.threads[0].id);
+        }
+      })
+      .catch(console.error);
+  }, []);
 
   // Supabase Realtime subscription for incoming IMAP replies
   useEffect(() => {

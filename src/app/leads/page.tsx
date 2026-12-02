@@ -1,9 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, Filter, Building2 } from 'lucide-react';
-import { MOCK_LEADS } from '@/lib/mock-data';
-import { LeadStatus } from '@/lib/types';
+import { Lead, LeadStatus } from '@/lib/types';
 
 const STATUS_BADGE: Record<LeadStatus, { label: string; className: string }> = {
   new: { label: 'Mới', className: 'bg-slate-100 text-slate-700' },
@@ -16,13 +15,23 @@ const STATUS_BADGE: Record<LeadStatus, { label: string; className: string }> = {
 };
 
 export default function LeadsPage() {
+  const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'buyer' | 'supplier'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
+  useEffect(() => {
+    fetch('/api/leads')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.leads)) setLeads(data.leads);
+      })
+      .catch(console.error);
+  }, []);
+
   const filteredLeads = useMemo(() => {
     const q = search.toLowerCase().trim();
-    return MOCK_LEADS.filter((lead) => {
+    return leads.filter((lead) => {
       if (roleFilter !== 'all' && lead.role_type !== roleFilter) return false;
       if (statusFilter !== 'all' && lead.status !== statusFilter) return false;
       if (!q) return true;
@@ -34,7 +43,7 @@ export default function LeadsPage() {
         lead.product_category.toLowerCase().includes(q)
       );
     });
-  }, [search, roleFilter, statusFilter]);
+  }, [leads, search, roleFilter, statusFilter]);
 
   return (
     <div className="space-y-6">

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   Inbox,
@@ -11,20 +11,76 @@ import {
   Sparkles,
   Menu,
   X,
+  LogOut,
+  ShieldCheck,
+  UserCog,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { SessionUser } from '@/lib/auth';
 
 const NAV_ITEMS = [
-  { href: '/', label: 'Tổng quan', icon: LayoutDashboard },
-  { href: '/inbox', label: 'Hộp thư tập trung', icon: Inbox, badge: '2 mới' },
-  { href: '/campaigns', label: 'Chiến dịch', icon: Send },
-  { href: '/leads', label: 'Danh bạ khách hàng', icon: Users },
-  { href: '/accounts', label: 'Hộp thư gửi', icon: MailCheck },
+  { href: '/', label: 'Tổng quan', icon: LayoutDashboard, adminOnly: false },
+  { href: '/inbox', label: 'Hộp thư tập trung', icon: Inbox, adminOnly: false },
+  { href: '/campaigns', label: 'Chiến dịch', icon: Send, adminOnly: false },
+  { href: '/leads', label: 'Danh bạ khách hàng', icon: Users, adminOnly: false },
+  { href: '/accounts', label: 'Hộp thư gửi', icon: MailCheck, adminOnly: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [checkedAuth, setCheckedAuth] = useState(false);
+
+  const isLoginPage = pathname === '/login';
+
+  useEffect(() => {
+    if (isLoginPage) {
+      setCheckedAuth(true);
+      return;
+    }
+    let mounted = true;
+    fetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : { user: null }))
+      .then((data) => {
+        if (!mounted) return;
+        if (!data.user) {
+          router.replace('/login');
+        } else {
+          setUser(data.user);
+        }
+        setCheckedAuth(true);
+      })
+      .catch(() => {
+        if (mounted) setCheckedAuth(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isLoginPage, pathname, router]);
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setUser(null);
+    router.replace('/login');
+  };
+
+  if (isLoginPage) {
+    return <>{children}</>;
+  }
+
+  if (!checkedAuth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Đang kiểm tra phiên đăng nhập...
+      </div>
+    );
+  }
+
+  const visibleNav = NAV_ITEMS.filter(
+    (item) => !item.adminOnly || user?.role === 'admin'
+  );
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900">
@@ -59,12 +115,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="text-sm font-bold tracking-tight text-slate-900">
               Vexim Mail Engine
             </div>
-            <div className="text-xs text-slate-500">B2B Outreach & Sàn B2B</div>
+            <div className="text-xs text-slate-500">B2B Outreach &amp; Sàn B2B</div>
           </div>
         </div>
 
         <nav className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const isActive =
               item.href === '/'
@@ -90,28 +146,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                   {item.label}
                 </span>
-                {item.badge && (
-                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                    {item.badge}
-                  </span>
-                )}
               </Link>
             );
           })}
         </nav>
 
         <div className="border-t border-slate-100 p-4">
-          <div className="rounded-xl bg-slate-50 p-3">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-xs font-semibold text-slate-700">
-                Hệ thống sẵn sàng
-              </span>
+          {user && (
+            <div className="rounded-xl bg-slate-50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-bold text-slate-900">
+                    {user.full_name}
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">{user.email}</div>
+                </div>
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    user.role === 'admin'
+                      ? 'bg-blue-100 text-blue-700'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {user.role === 'admin' ? (
+                    <>
+                      <ShieldCheck className="h-3 w-3" /> Admin
+                    </>
+                  ) : (
+                    <>
+                      <UserCog className="h-3 w-3" /> Vận hành
+                    </>
+                  )}
+                </span>
+              </div>
+              <button
+                onClick={handleLogout}
+                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Đăng xuất
+              </button>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-              Xoay vòng hộp thư vệ tinh &amp; đồng bộ IMAP 24/7.
-            </p>
-          </div>
+          )}
         </div>
       </aside>
 
