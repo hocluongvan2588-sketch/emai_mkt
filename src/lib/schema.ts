@@ -1,0 +1,37 @@
+import { getPool } from '@/lib/db';
+
+const globalForSchema = globalThis as unknown as { veximSchemaReady?: Promise<void> };
+
+/**
+ * Bổ sung bảng và chỉ mục mới cho database đã tạo từ bản neon_init.sql cũ.
+ * Chạy một lần cho mỗi tiến trình, các lệnh đều an toàn khi chạy lại.
+ */
+export function ensureRuntimeSchema(): Promise<void> {
+  const pool = getPool();
+  if (!pool) return Promise.resolve();
+  if (!globalForSchema.veximSchemaReady) {
+    globalForSchema.veximSchemaReady = pool
+      .query(
+        `CREATE INDEX IF NOT EXISTS idx_email_messages_message_id ON public.email_messages(message_id_header);
+         CREATE TABLE IF NOT EXISTS public.b2b_invites (
+           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+           token_hash text NOT NULL UNIQUE,
+           lead_id uuid NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
+           email text NOT NULL,
+           role_type lead_role_type NOT NULL,
+           company_name text,
+           created_by uuid,
+           expires_at timestamptz NOT NULL,
+           used_at timestamptz,
+           created_at timestamptz NOT NULL DEFAULT now()
+         );
+         CREATE INDEX IF NOT EXISTS idx_b2b_invites_lead ON public.b2b_invites(lead_id);`
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        globalForSchema.veximSchemaReady = undefined;
+        throw err;
+      });
+  }
+  return globalForSchema.veximSchemaReady;
+}

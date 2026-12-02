@@ -1,10 +1,12 @@
 import { connection, NextRequest, NextResponse } from 'next/server';
 import { getPool, isDatabaseConfigured, query } from '@/lib/db';
-import { getSessionUser } from '@/lib/auth';
+import { getSessionUser, requireUser } from '@/lib/auth';
 import { INSERT_CAMPAIGN_LEADS_SQL, isUuid, uuidList } from '@/lib/campaign-leads';
 
 
 export async function GET() {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
   await connection();
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ campaigns: [] });

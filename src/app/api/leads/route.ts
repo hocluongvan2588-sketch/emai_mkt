@@ -1,10 +1,12 @@
 import { connection, NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
-import { getSessionUser } from '@/lib/auth';
+import { getSessionUser, requireUser } from '@/lib/auth';
 import { buildLead, isKnownRole, isValidEmail, LEAD_FIELDS, LeadInput, parseRole } from '@/lib/lead-import';
 import type { Lead, LeadRoleType } from '@/lib/types';
 
 export async function GET(req: NextRequest) {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
   await connection();
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ leads: [] });

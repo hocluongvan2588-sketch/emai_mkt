@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
 import { encryptSecret } from '@/lib/crypto';
-import { getSessionUser } from '@/lib/auth';
+import { getSessionUser, requireUser } from '@/lib/auth';
 
 export async function GET() {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ accounts: [] });
   }
@@ -24,7 +26,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const user = await getSessionUser();
-  if (user && user.role !== 'admin') {
+  if (!user || user.role !== 'admin') {
     return NextResponse.json(
       { error: 'Chỉ Quản trị viên (Admin) mới có quyền thêm hộp thư gửi' },
       { status: 403 }
@@ -91,7 +93,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   const user = await getSessionUser();
-  if (user && user.role !== 'admin') {
+  if (!user || user.role !== 'admin') {
     return NextResponse.json(
       { error: 'Chỉ Quản trị viên (Admin) mới có quyền thay đổi trạng thái hộp thư' },
       { status: 403 }

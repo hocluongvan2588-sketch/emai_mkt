@@ -157,6 +157,20 @@ CREATE TABLE IF NOT EXISTS public.email_messages (
   status message_status NOT NULL DEFAULT 'queued'
 );
 
+-- 2.8 b2b_invites: link mời lên sàn B2B (chỉ lưu mã băm của token)
+CREATE TABLE IF NOT EXISTS public.b2b_invites (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token_hash text NOT NULL UNIQUE,
+  lead_id uuid NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
+  email text NOT NULL,
+  role_type lead_role_type NOT NULL,
+  company_name text,
+  created_by uuid,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- 3. INDEXES
 CREATE INDEX IF NOT EXISTS idx_leads_status ON public.leads(status);
 CREATE INDEX IF NOT EXISTS idx_leads_role_type ON public.leads(role_type);
@@ -164,6 +178,8 @@ CREATE INDEX IF NOT EXISTS idx_campaigns_status ON public.campaigns(status);
 CREATE INDEX IF NOT EXISTS idx_campaign_leads_next_send ON public.campaign_leads(campaign_id, is_completed, next_send_at);
 CREATE INDEX IF NOT EXISTS idx_email_threads_last_msg ON public.email_threads(last_message_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_messages_thread_id ON public.email_messages(thread_id, sent_at ASC);
+CREATE INDEX IF NOT EXISTS idx_email_messages_message_id ON public.email_messages(message_id_header);
+CREATE INDEX IF NOT EXISTS idx_b2b_invites_lead ON public.b2b_invites(lead_id);
 
 -- 4. UPDATED_AT TRIGGER
 CREATE OR REPLACE FUNCTION public.set_updated_at()

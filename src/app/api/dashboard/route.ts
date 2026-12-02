@@ -1,7 +1,10 @@
 import { connection, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
+import { requireUser } from '@/lib/auth';
 
 export async function GET() {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
   // Luôn đọc dữ liệu mới, không dùng bản dựng sẵn lúc build
   await connection();
   if (!isDatabaseConfigured()) {

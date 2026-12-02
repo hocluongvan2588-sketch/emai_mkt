@@ -68,3 +68,40 @@ Khi không chạy Worker trên VPS, việc gửi và đồng bộ thư dựa và
 | `/api/cron/reset-daily` | 1 lần mỗi ngày (0h UTC) | Đặt lại số email đã gửi trong ngày của từng hộp thư |
 
 Số email gửi được mỗi ngày phụ thuộc vào tần suất gọi `send-batch`. Ví dụ 2 hộp thư, khoảng nghỉ 240 đến 600 giây, gọi mỗi phút thì mỗi hộp thư gửi khoảng 8 email mỗi giờ cho tới khi chạm giới hạn ngày. Nếu chỉ gọi 1 lần mỗi ngày thì mỗi hộp thư chỉ gửi được 1 email mỗi ngày.
+
+---
+
+## 7. Biến môi trường cho đăng nhập, hủy nhận và Sàn B2B
+
+| Biến | Bắt buộc | Ý nghĩa |
+| --- | --- | --- |
+| `AUTH_SECRET` | Nên đặt | Chuỗi ngẫu nhiên dài (ví dụ `openssl rand -base64 32`) để ký cookie đăng nhập và link hủy nhận. Không đặt thì dùng `ENCRYPTION_KEY`. Đổi giá trị này làm mọi người phải đăng nhập lại và link hủy nhận trong email đã gửi hết hiệu lực. |
+| `COMPANY_POSTAL_ADDRESS` | Có | Địa chỉ bưu chính của công ty, in ở chân mọi email chiến dịch (yêu cầu của CAN-SPAM). Ví dụ: `Vexim Global JSC, 12 Nguyen Hue, District 1, Ho Chi Minh City, Vietnam` |
+| `APP_BASE_URL` | Nên đặt | Địa chỉ web của hệ thống, dùng để dựng link hủy nhận, ví dụ `https://emaimkt.vercel.app`. Không đặt thì lấy theo địa chỉ cron gọi tới. |
+| `B2B_PLATFORM_SECRET` | Khi tích hợp sàn | Khóa dùng chung với máy chủ Sàn B2B để gọi `/api/invites/verify` và `/api/email/transactional`. |
+| `NEXT_PUBLIC_B2B_PLATFORM_URL` | Không | Địa chỉ sàn B2B dùng trong link mời, mặc định `https://b2b.vexim.vn`. |
+
+### Đăng ký và phân quyền
+
+- Chỉ khi database chưa có tài khoản nào, trang đăng nhập mới cho tạo tài khoản (tài khoản này là Admin). Các tài khoản sau do Admin tạo ở trang `/users`.
+- Mọi đường dẫn `/api/*` yêu cầu đăng nhập, trừ: `/api/auth/login`, `/api/auth/logout`, `/api/auth/register` (chỉ mở khi chưa có tài khoản), `/api/health`, `/api/cron/*` (kiểm tra `CRON_SECRET`), `/api/unsubscribe` (kiểm tra chữ ký trong link), `/api/invites/verify` (kiểm tra `B2B_PLATFORM_SECRET`). `/api/email/transactional` nhận thêm header `Authorization: Bearer <B2B_PLATFORM_SECRET>`.
+- Phiên đăng nhập hết hạn sau 7 ngày. Tài khoản bị xóa hoặc hạ quyền có hiệu lực ngay.
+
+### Tích hợp link mời Sàn B2B
+
+Link mời có dạng `https://b2b.vexim.vn/activate?token=...&email=...&role=buyer|supplier`, dùng một lần, hết hạn sau 72 giờ. Trang `/activate` của sàn gọi từ máy chủ (không gọi từ trình duyệt):
+
+```bash
+curl -X POST https://emaimkt.vercel.app/api/invites/verify \
+  -H "Authorization: Bearer $B2B_PLATFORM_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<token trong link>","consume":false}'
+```
+
+- `consume:false`: chỉ kiểm tra, trả về `email`, `role`, `company_name`, `first_name`, `country`, `hs_code`... để điền sẵn form kích hoạt.
+- `consume:true`: gọi khi khách kích hoạt xong; link bị đánh dấu đã dùng và khách chuyển sang trạng thái `onboarded_b2b`.
+- Lỗi trả về `{"valid":false,"error":"not_found|expired|already_used|unauthorized"}`.
+
+### Cập nhật database đã tạo từ trước
+
+Bảng `b2b_invites` và chỉ mục `idx_email_messages_message_id` được tự tạo khi chạy lần đầu. Có thể chạy lại `neon_init.sql` (các lệnh đều an toàn khi chạy lại).

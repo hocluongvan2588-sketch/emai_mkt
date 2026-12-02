@@ -16,7 +16,9 @@ const SECTIONS = [
   { id: 'chien-dich', title: '5. Chiến dịch' },
   { id: 'danh-ba', title: '6. Danh bạ khách hàng' },
   { id: 'hop-thu-gui', title: '7. Hộp thư gửi (Admin)' },
-  { id: 'cau-hoi', title: '8. Câu hỏi thường gặp' },
+  { id: 'nguoi-dung', title: '8. Người dùng (Admin)' },
+  { id: 'huy-nhan', title: '9. Chân email và hủy nhận' },
+  { id: 'cau-hoi', title: '10. Câu hỏi thường gặp' },
 ];
 
 function Screenshot({ src, alt, caption, w = 2880, h = 1800 }: Shot) {
@@ -151,27 +153,29 @@ export default function GuidePage() {
               caption="Hình 1. Trang đăng nhập"
             />
             <p>
-              Chưa có tài khoản thì chuyển sang tab <b>Đăng ký tài khoản</b>, điền Họ tên, Email,
-              Mật khẩu (tối thiểu 6 ký tự) và chọn vai trò:
+              Hệ thống không cho tự đăng ký. Tài khoản do Admin tạo trong mục <b>Người dùng</b> và
+              gửi cho từng nhân viên kèm mật khẩu tạm. Sau lần đăng nhập đầu, bấm{' '}
+              <b>Đổi mật khẩu</b> ở góc dưới bên trái để đặt mật khẩu riêng (tối thiểu 8 ký tự).
             </p>
+            <p>
+              Riêng lần cài đặt đầu tiên, khi hệ thống chưa có tài khoản nào, trang đăng nhập hiện
+              thêm tab <b>Tạo tài khoản Admin</b>. Tài khoản tạo ở đây là Admin đầu tiên. Sau đó tab
+              này tự ẩn.
+            </p>
+            <Screenshot
+              src="/huong-dan/02-dang-ky.png"
+              alt="Tạo tài khoản Admin đầu tiên"
+              caption="Hình 2. Tạo tài khoản Admin đầu tiên (chỉ hiện khi hệ thống chưa có tài khoản)"
+            />
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <b>Admin</b>: dùng được toàn bộ chức năng, kể cả thêm và tắt hộp thư gửi.
+                <b>Admin</b>: dùng được toàn bộ chức năng, kể cả Hộp thư gửi và Người dùng.
               </li>
               <li>
                 <b>Vận hành</b>: làm việc với Chiến dịch, Hộp thư tập trung và Danh bạ. Không thấy
-                menu Hộp thư gửi.
+                menu Hộp thư gửi và Người dùng.
               </li>
             </ul>
-            <Screenshot
-              src="/huong-dan/02-dang-ky.png"
-              alt="Form đăng ký tài khoản"
-              caption="Hình 2. Đăng ký tài khoản và chọn vai trò"
-            />
-            <Note>
-              Tài khoản đầu tiên đăng ký trên hệ thống luôn được cấp quyền Admin, bất kể chọn vai
-              trò nào.
-            </Note>
           </Section>
 
           <Section id="bo-cuc" title="2. Bố cục màn hình">
@@ -179,14 +183,16 @@ export default function GuidePage() {
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 <b>Thanh menu bên trái</b>: chuyển giữa các màn hình Tổng quan, Hộp thư tập trung,
-                Chiến dịch, Danh bạ khách hàng và Hộp thư gửi.
+                Chiến dịch, Danh bạ khách hàng, Hộp thư gửi và Người dùng (hai mục cuối chỉ Admin
+                thấy).
               </li>
               <li>
                 <b>Thanh trên cùng</b>: có nút <b>Hướng dẫn sử dụng</b> (biểu tượng quyển vở) để mở
                 lại tài liệu này bất cứ lúc nào.
               </li>
               <li>
-                <b>Góc dưới bên trái</b>: tên người dùng, vai trò và nút Đăng xuất.
+                <b>Góc dưới bên trái</b>: tên người dùng, vai trò, nút Đổi mật khẩu và nút Đăng
+                xuất.
               </li>
             </ul>
             <Screenshot
@@ -234,7 +240,15 @@ export default function GuidePage() {
           <Section id="hop-thu-tap-trung" title="4. Hộp thư tập trung">
             <p>
               Mọi thư trả lời của khách gửi về các hộp thư vệ tinh đều được gom vào đây. Không cần
-              đăng nhập từng hộp Gmail hay Outlook riêng lẻ.
+              đăng nhập từng hộp Gmail hay Outlook riêng lẻ. Chỉ những hội thoại khách đã trả lời mới
+              hiện ở đây; email chiến dịch chưa có phản hồi không làm rối danh sách. Trang tự tải lại
+              mỗi phút.
+            </p>
+            <p>
+              Hệ thống nhận ra thư trả lời dựa trên mã của email mình đã gửi, nên thư của người khác
+              cùng công ty với khách không bị nhầm thành thư trả lời. Thư báo vắng mặt (Out of
+              Office) vẫn được lưu để xem nhưng không làm dừng chuỗi email nhắc. Thư báo lỗi gửi
+              không tới (địa chỉ không tồn tại) sẽ chuyển khách sang trạng thái Lỗi mail.
             </p>
             <p>Màn hình chia làm ba cột:</p>
             <ul className="list-disc space-y-1 pl-5">
@@ -263,15 +277,21 @@ export default function GuidePage() {
                 'Gõ nội dung vào ô soạn thảo ở cuối cột giữa.',
                 <>
                   Bấm <b>Gửi phản hồi</b>. Thư được gửi đi từ đúng hộp thư đã liên hệ khách lúc
-                  đầu (hiển thị ở dòng &quot;Reply qua&quot;), nên khách sẽ thấy cùng một người gửi.
+                  đầu (hiển thị ở dòng &quot;Reply qua&quot;), nằm cùng hội thoại với thư của khách.
                 </>,
               ]}
             />
+            <Note>
+              Nếu gửi không được, góc dưới màn hình hiện thông báo màu đỏ kèm lý do, ví dụ máy chủ
+              mail từ chối mật khẩu. Khi đó báo Admin kiểm tra lại hộp thư gửi trong mục Hộp thư gửi.
+            </Note>
             <p className="font-semibold text-slate-900">Mời khách lên Sàn B2B</p>
             <p>
               Khi khách đã đồng ý, bấm nút xanh lá <b>Tạo tài khoản &amp; Gửi link mời Sàn B2B</b>{' '}
-              ở cột phải. Hệ thống tạo đường dẫn kích hoạt riêng cho khách và điền sẵn thư mời vào ô
-              soạn thảo. Đọc lại, chỉnh sửa nếu cần rồi bấm Gửi phản hồi.
+              ở cột phải. Hệ thống tạo đường dẫn kích hoạt riêng cho khách, chuyển khách sang trạng
+              thái Quan tâm và điền sẵn thư mời vào ô soạn thảo. Đọc lại, chỉnh sửa nếu cần rồi bấm
+              Gửi phản hồi. Đường dẫn chỉ dùng được một lần và hết hạn sau 72 giờ; quá hạn thì bấm
+              tạo lại. Khi khách kích hoạt xong trên sàn, trạng thái tự chuyển thành Đã lên sàn B2B.
             </p>
             <Screenshot
               src="/huong-dan/05-gui-link-moi.png"
@@ -559,7 +579,7 @@ export default function GuidePage() {
                 Công tắc ở góc phải mỗi thẻ dùng để bật hoặc tạm tắt hộp thư. Hộp thư đang tắt sẽ
                 không được dùng để gửi.
               </li>
-              <li>Số đã gửi trong ngày tự đặt lại về 0 lúc 7 giờ sáng (giờ Việt Nam) mỗi ngày.</li>
+              <li>Số đã gửi trong ngày tự đặt lại về 0 vào đầu mỗi ngày.</li>
             </ul>
             <Screenshot
               src="/huong-dan/12-hop-thu-gui.png"
@@ -592,7 +612,75 @@ export default function GuidePage() {
             </Note>
           </Section>
 
-          <Section id="cau-hoi" title="8. Câu hỏi thường gặp">
+          <Section id="nguoi-dung" title="8. Người dùng (Admin)">
+            <p>
+              Chỉ Admin thấy mục này. Dùng để cấp tài khoản cho nhân viên, đổi vai trò, đặt lại mật
+              khẩu và xóa tài khoản không còn dùng.
+            </p>
+            <Screenshot
+              src="/huong-dan/20-nguoi-dung.png"
+              alt="Danh sách người dùng"
+              caption="Hình 20. Danh sách người dùng"
+            />
+            <p className="font-semibold text-slate-900">Thêm người dùng</p>
+            <Steps
+              items={[
+                <>
+                  Bấm <b>Thêm người dùng</b>.
+                </>,
+                'Nhập họ tên và email đăng nhập của nhân viên.',
+                'Hệ thống tạo sẵn một mật khẩu tạm. Có thể bấm Tạo mới để lấy mật khẩu khác hoặc tự gõ.',
+                'Chọn vai trò Vận hành hoặc Admin.',
+                <>
+                  Bấm <b>Tạo tài khoản</b>. Mật khẩu tạm hiện ở dòng thông báo màu xanh; gửi riêng
+                  cho nhân viên qua kênh nội bộ.
+                </>,
+              ]}
+            />
+            <Screenshot
+              src="/huong-dan/21-them-nguoi-dung.png"
+              alt="Form thêm người dùng"
+              caption="Hình 21. Form thêm người dùng"
+            />
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Đặt lại mật khẩu</b>: dùng khi nhân viên quên mật khẩu. Mật khẩu mới hiện ở dòng
+                thông báo.
+              </li>
+              <li>
+                <b>Xóa</b>: tài khoản bị xóa mất quyền truy cập ngay, kể cả khi đang mở trang.
+              </li>
+              <li>
+                Không xóa được chính mình, và hệ thống luôn giữ lại ít nhất một Admin.
+              </li>
+            </ul>
+          </Section>
+
+          <Section id="huy-nhan" title="9. Chân email và hủy nhận">
+            <p>
+              Mỗi email chiến dịch tự gắn thêm phần chân ở cuối, gồm địa chỉ công ty và đường dẫn
+              hủy nhận. Đây là yêu cầu của luật chống thư rác (CAN-SPAM của Mỹ, Nghị định 91/2020 của
+              Việt Nam), đồng thời giúp email ít bị Gmail và Outlook xếp vào thư rác. Khách Buyer nhận
+              chân email tiếng Anh, khách Supplier nhận tiếng Việt.
+            </p>
+            <p>
+              Khi khách bấm đường dẫn hủy nhận, trang xác nhận hiện ra như hình dưới. Khách bấm nút
+              thì được chuyển sang trạng thái Hủy nhận và mọi email nhắc còn lại cho khách đó dừng
+              ngay. Gmail và Outlook cũng hiện sẵn nút Unsubscribe cạnh tên người gửi, bấm vào đó có
+              tác dụng như nhau.
+            </p>
+            <Screenshot
+              src="/huong-dan/22-huy-nhan.png"
+              alt="Trang xác nhận hủy nhận"
+              caption="Hình 22. Trang khách thấy khi bấm đường dẫn hủy nhận"
+            />
+            <Note>
+              Khách đã hủy nhận không được chọn vào chiến dịch mới, và không thể gửi trả lời hay thư
+              mời Sàn B2B cho khách đó từ Hộp thư tập trung.
+            </Note>
+          </Section>
+
+          <Section id="cau-hoi" title="10. Câu hỏi thường gặp">
             <dl className="space-y-4">
               {[
                 [
@@ -609,7 +697,7 @@ export default function GuidePage() {
                 ],
                 [
                   'Quên mật khẩu đăng nhập thì làm sao?',
-                  'Liên hệ Admin của hệ thống để được hỗ trợ cấp lại.',
+                  'Liên hệ Admin. Admin vào mục Người dùng, bấm Đặt lại mật khẩu và gửi mật khẩu mới cho bạn. Đăng nhập xong nhớ đổi lại mật khẩu riêng.',
                 ],
               ].map(([q, a]) => (
                 <div key={q}>

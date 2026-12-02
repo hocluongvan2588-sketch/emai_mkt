@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Sparkles, Loader2, ShieldCheck, UserCog } from 'lucide-react';
+import { Sparkles, Loader2 } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -10,9 +10,22 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'admin' | 'operator'>('operator');
+  const [registerOpen, setRegisterOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Chỉ mở đăng ký khi hệ thống chưa có tài khoản nào (tạo Admin đầu tiên)
+  useEffect(() => {
+    fetch('/api/auth/register')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.open) {
+          setRegisterOpen(true);
+          setMode('register');
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,9 +34,7 @@ export default function LoginPage() {
     try {
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
-        mode === 'login'
-          ? { email, password }
-          : { email, full_name: fullName, password, role };
+        mode === 'login' ? { email, password } : { email, full_name: fullName, password };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -57,32 +68,41 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="mb-6 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-            className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-              mode === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-            }`}
-          >
-            Đăng nhập
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-              mode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-            }`}
-          >
-            Đăng ký tài khoản
-          </button>
-        </div>
+        {registerOpen && (
+          <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-800">
+            Hệ thống chưa có tài khoản nào. Tài khoản tạo đầu tiên sẽ là Quản trị viên (Admin). Các
+            tài khoản sau do Admin tạo trong mục Người dùng.
+          </div>
+        )}
+
+        {registerOpen && (
+          <div className="mb-6 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError(null);
+              }}
+              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                mode === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              Đăng nhập
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError(null);
+              }}
+              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                mode === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              Tạo tài khoản Admin
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
@@ -122,56 +142,13 @@ export default function LoginPage() {
             <input
               type="password"
               required
-              minLength={6}
+              minLength={mode === 'register' ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Tối thiểu 6 ký tự"
+              placeholder={mode === 'register' ? 'Tối thiểu 8 ký tự' : ''}
               className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
             />
           </div>
-
-          {mode === 'register' && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">
-                Vai trò (Phân quyền)
-              </label>
-              <div className="mt-1.5 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setRole('admin')}
-                  className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs ${
-                    role === 'admin'
-                      ? 'border-blue-600 bg-blue-50 text-blue-700'
-                      : 'border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <ShieldCheck className="h-4 w-4 shrink-0" />
-                  <div>
-                    <div className="font-bold">Admin</div>
-                    <div className="text-[10px] opacity-80">Toàn quyền hệ thống</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('operator')}
-                  className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs ${
-                    role === 'operator'
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
-                      : 'border-slate-200 text-slate-600'
-                  }`}
-                >
-                  <UserCog className="h-4 w-4 shrink-0" />
-                  <div>
-                    <div className="font-bold">Vận hành</div>
-                    <div className="text-[10px] opacity-80">Chiến dịch &amp; Inbox</div>
-                  </div>
-                </button>
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                Lưu ý: Tài khoản đầu tiên đăng ký trên hệ thống sẽ tự động được cấp quyền Admin.
-              </p>
-            </div>
-          )}
 
           <button
             type="submit"
@@ -179,9 +156,15 @@ export default function LoginPage() {
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+            {mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản Admin'}
           </button>
         </form>
+
+        {!registerOpen && (
+          <p className="mt-5 text-center text-[11px] text-slate-400">
+            Chưa có tài khoản? Liên hệ Quản trị viên để được cấp.
+          </p>
+        )}
       </div>
     </div>
   );
