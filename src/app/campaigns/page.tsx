@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Plus,
   Play,
@@ -16,8 +16,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import Papa from 'papaparse';
-import { MOCK_CAMPAIGNS, MOCK_LEADS, MOCK_SENDING_ACCOUNTS } from '@/lib/mock-data';
-import { Campaign } from '@/lib/types';
+import { Campaign, Lead, SendingAccount } from '@/lib/types';
 import { parseTemplate } from '@/lib/spintax';
 
 const STEPS = [
@@ -28,9 +27,25 @@ const STEPS = [
 ];
 
 export default function CampaignsPage() {
-  const [campaigns, setCampaigns] = useState<Campaign[]>(MOCK_CAMPAIGNS);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [accounts, setAccounts] = useState<SendingAccount[]>([]);
+  const [leads, setLeads] = useState<Lead[]>([]);
   const [showWizard, setShowWizard] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
+
+  useEffect(() => {
+    Promise.all([
+      fetch('/api/campaigns').then((r) => r.json()),
+      fetch('/api/accounts').then((r) => r.json()),
+      fetch('/api/leads').then((r) => r.json()),
+    ])
+      .then(([cData, aData, lData]) => {
+        if (Array.isArray(cData.campaigns)) setCampaigns(cData.campaigns);
+        if (Array.isArray(aData.accounts)) setAccounts(aData.accounts);
+        if (Array.isArray(lData.leads)) setLeads(lData.leads);
+      })
+      .catch(console.error);
+  }, []);
 
   // Wizard State
   const [name, setName] = useState('Chiến dịch Tiếp cận Buyer Mỹ Q1/2027');
@@ -56,7 +71,7 @@ export default function CampaignsPage() {
   const [minDelaySec, setMinDelaySec] = useState(240);
   const [maxDelaySec, setMaxDelaySec] = useState(600);
 
-  const satelliteAccounts = MOCK_SENDING_ACCOUNTS.filter(
+  const satelliteAccounts = accounts.filter(
     (a) => a.account_type === 'outreach_satellite'
   );
 
@@ -73,7 +88,12 @@ export default function CampaignsPage() {
   };
 
   const handlePreviewSpintax = () => {
-    const sampleLead = MOCK_LEADS.find((l) => l.role_type === targetType) || MOCK_LEADS[0];
+    const sampleLead = leads.find((l) => l.role_type === targetType) || leads[0] || {
+      first_name: 'Anh/Chị',
+      company_name: 'Công ty Mẫu',
+      hs_code: '0801.32',
+      product_category: 'Nông sản',
+    };
     setSpintaxPreview({
       subject: parseTemplate(subject1, sampleLead),
       body: parseTemplate(body1, sampleLead),
@@ -90,36 +110,45 @@ export default function CampaignsPage() {
     );
   };
 
-  const handleLaunchCampaign = () => {
-    const newCamp: Campaign = {
-      id: `camp-${Date.now()}`,
-      name,
-      target_type: targetType,
-      status: 'active',
-      sending_account_ids: selectedAccounts,
-      schedule_days: [1, 2, 3, 4, 5],
-      start_hour: startHour,
-      end_hour: endHour,
-      target_timezone: targetType === 'buyer' ? 'America/New_York' : 'Asia/Ho_Chi_Minh',
-      min_delay_seconds: minDelaySec,
-      max_delay_seconds: maxDelaySec,
-      stop_on_reply: true,
-      plain_text_only: true,
-      leads_count: importedCount || MOCK_LEADS.filter((l) => l.role_type === targetType).length,
-      sent_count: 0,
-      replied_count: 0,
-    };
-    setCampaigns((prev) => [newCamp, ...prev]);
+  const handleLaunchCampaign = async () => {
+    const res = await fetch('/api/campaigns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        target_type: targetType,
+        sending_account_ids: selectedAccounts,
+        start_hour: startHour,
+        end_hour: endHour,
+        target_timezone: targetType === 'buyer' ? 'America/New_York' : 'Asia/Ho_Chi_Minh',
+        min_delay_seconds: minDelaySec,
+        max_delay_seconds: maxDelaySec,
+        steps: [
+          { step_order: 1, delay_days: 0, subject_template: subject1, body_template: body1 },
+          { step_order: 2, delay_days: delayDays2, subject_template: subject2, body_template: body2 },
+        ],
+      }),
+    });
+    const data = await res.json();
+    if (data.campaign) {
+      setCampaigns((prev) => [data.campaign, ...prev]);
+    }
     setShowWizard(false);
     setWizardStep(1);
   };
 
-  const toggleCampaignStatus = (id: string) => {
+  const toggleCampaignStatus = async (id: string) => {
+    const target = campaigns.find((c) => c.id === id);
+    if (!target) return;
+    const nextStatus = target.status === 'active' ? 'paused' : 'active';
     setCampaigns((prev) =>
-      prev.map((c) =>
-        c.id === id ? { ...c, status: c.status === 'active' ? 'paused' : 'active' } : c
-      )
+      prev.map((c) => (c.id === id ? { ...c, status: nextStatus } : c))
     );
+    await fetch('/api/campaigns', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status: nextStatus }),
+    });
   };
 
   const estimatedDailyCapacity = selectedAccounts.reduce((sum, id) => {

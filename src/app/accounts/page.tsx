@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Plus,
   ShieldCheck,
@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Loader2,
 } from 'lucide-react';
-import { MOCK_SENDING_ACCOUNTS } from '@/lib/mock-data';
 import { EmailProvider, SendingAccount } from '@/lib/types';
 
 const PROVIDER_LABELS: Record<EmailProvider, string> = {
@@ -20,9 +19,18 @@ const PROVIDER_LABELS: Record<EmailProvider, string> = {
 };
 
 export default function SendingAccountsPage() {
-  const [accounts, setAccounts] = useState<SendingAccount[]>(MOCK_SENDING_ACCOUNTS);
+  const [accounts, setAccounts] = useState<SendingAccount[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/accounts')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+      })
+      .catch(console.error);
+  }, []);
 
   // Form state
   const [provider, setProvider] = useState<EmailProvider>('google');
@@ -31,14 +39,18 @@ export default function SendingAccountsPage() {
   const [smtpPassword, setSmtpPassword] = useState('');
   const [dailyLimit, setDailyLimit] = useState(30);
 
-  const toggleStatus = (id: string) => {
+  const toggleStatus = async (id: string) => {
+    const target = accounts.find((a) => a.id === id);
+    if (!target) return;
+    const nextStatus = target.status === 'active' ? 'paused' : 'active';
     setAccounts((prev) =>
-      prev.map((acc) =>
-        acc.id === id
-          ? { ...acc, status: acc.status === 'active' ? 'paused' : 'active' }
-          : acc
-      )
+      prev.map((acc) => (acc.id === id ? { ...acc, status: nextStatus } : acc))
     );
+    await fetch('/api/accounts', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status: nextStatus }),
+    });
   };
 
   const handleAddAccount = async (e: React.FormEvent) => {
