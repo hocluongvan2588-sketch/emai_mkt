@@ -337,7 +337,7 @@ export default function GuidePage() {
 
             <p>
               <b>Bước 2. Soạn chuỗi email.</b> Nhập tiêu đề và nội dung cho email mở đầu, sau đó
-              nhập email nhắc và số ngày chờ sau email đầu.
+              nhập nội dung email nhắc và số ngày chờ sau email đầu.
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
@@ -353,6 +353,11 @@ export default function GuidePage() {
                 đưa vào thư rác.
               </li>
               <li>
+                <b>Email nhắc</b> không cần nhập tiêu đề. Hệ thống tự gửi với tiêu đề{' '}
+                <Code>Re: (tiêu đề email mở đầu)</Code>, từ đúng hộp thư đã gửi email đầu, và nối tiếp
+                vào cùng cuộc hội thoại trong hộp thư của khách.
+              </li>
+              <li>
                 Bấm <b>Xem trước ngẫu nhiên</b> để xem thử một email hoàn chỉnh với dữ liệu khách
                 mẫu. Bấm nhiều lần sẽ ra các phiên bản khác nhau.
               </li>
@@ -362,7 +367,7 @@ export default function GuidePage() {
               alt="Bước 2 soạn chuỗi email"
               caption="Hình 9. Bước 2: soạn email và xem trước kết quả"
               w={2880}
-              h={2902}
+              h={2110}
             />
 
             <p>
@@ -378,8 +383,9 @@ export default function GuidePage() {
                 Mỹ thì email chỉ đi trong giờ hành chính bên Mỹ.
               </li>
               <li>
-                <b>Khoảng nghỉ ngẫu nhiên</b> là thời gian chờ giữa hai email liên tiếp. Nên để từ
-                240 đến 600 giây để giống người thật gửi.
+                <b>Khoảng nghỉ ngẫu nhiên</b> là thời gian chờ giữa hai email liên tiếp của cùng một
+                hộp thư. Mỗi lần nghỉ là một khoảng ngẫu nhiên trong phạm vi đã đặt. Nên để từ 240 đến
+                600 giây để giống người thật gửi.
               </li>
             </ul>
             <Screenshot
@@ -595,7 +601,7 @@ export default function GuidePage() {
                 ],
                 [
                   'Vì sao chiến dịch đang chạy mà không thấy email đi?',
-                  'Kiểm tra ba điều: thời điểm hiện tại có nằm trong khung giờ gửi theo múi giờ của khách không, các hộp thư đã chọn còn hạn mức trong ngày không, và hộp thư có đang bật không.',
+                  'Kiểm tra các điều sau: thời điểm hiện tại có nằm trong khung giờ gửi theo múi giờ của khách không (chỉ gửi thứ Hai đến thứ Sáu), các hộp thư đã chọn còn hạn mức trong ngày không, hộp thư có đang bật không, và chiến dịch đã có khách hàng chưa. Mỗi hộp thư cũng phải nghỉ đủ khoảng nghỉ ngẫu nhiên giữa hai email, nên email đi rải rác chứ không đi cùng lúc.',
                 ],
                 [
                   'Có nên tăng giới hạn gửi lên cao hơn 30 email/ngày?',

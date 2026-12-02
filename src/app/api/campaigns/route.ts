@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
   const accountIds = uuidList(body.sending_account_ids, 100);
   const leadIds = uuidList(body.lead_ids);
   const steps = (Array.isArray(body.steps) ? (body.steps as StepInput[]) : [])
-    .filter((s) => s && String(s.subject_template || '').trim() && String(s.body_template || '').trim())
+    .filter((s) => s && String(s.body_template || '').trim())
     .slice(0, 10);
 
   if (!name) return NextResponse.json({ error: 'Chưa đặt tên chiến dịch' }, { status: 400 });
@@ -71,12 +71,13 @@ export async function POST(req: NextRequest) {
   if (accountIds.length === 0) {
     return NextResponse.json({ error: 'Chưa chọn hộp thư gửi nào' }, { status: 400 });
   }
-  if (steps.length === 0) {
+  if (steps.length === 0 || !String(steps[0].subject_template || '').trim()) {
     return NextResponse.json({ error: 'Email mở đầu cần có tiêu đề và nội dung' }, { status: 400 });
   }
 
-  const startHour = Math.min(23, Math.max(0, Number(body.start_hour ?? 8) || 0));
-  const endHour = Math.min(24, Math.max(startHour + 1, Number(body.end_hour ?? 17) || 17));
+  // Giờ hợp lệ 0-23 (ràng buộc trong database), giờ bắt đầu phải nhỏ hơn giờ kết thúc
+  const startHour = Math.min(22, Math.max(0, Math.floor(Number(body.start_hour ?? 8) || 0)));
+  const endHour = Math.min(23, Math.max(startHour + 1, Math.floor(Number(body.end_hour ?? 17) || 17)));
   const minDelay = Math.max(30, Number(body.min_delay_seconds) || 240);
   const maxDelay = Math.max(minDelay, Number(body.max_delay_seconds) || 600);
   const targetType = body.target_type === 'supplier' ? 'supplier' : 'buyer';
@@ -126,7 +127,8 @@ export async function POST(req: NextRequest) {
           campaign.id,
           order,
           order === 1 ? 0 : Math.min(60, Math.max(1, Number(step.delay_days) || 1)),
-          String(step.subject_template).slice(0, 500),
+          // Email nhắc luôn gửi với tiêu đề "Re: <tiêu đề email đầu>" để nằm cùng hội thoại
+          order === 1 ? String(step.subject_template).slice(0, 500) : '',
           String(step.body_template).slice(0, 20000),
         ]
       );

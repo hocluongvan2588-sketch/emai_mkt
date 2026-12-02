@@ -4,6 +4,12 @@ import { isDatabaseConfigured, query } from '@/lib/db';
 import { decryptSecret } from '@/lib/crypto';
 import { parseTemplate } from '@/lib/spintax';
 
+// Một lượt gửi có thể mất vài chục giây khi nhiều hộp thư cùng gửi
+export const maxDuration = 60;
+
+/** Dừng nhận việc mới khi lượt chạy đã dùng gần hết thời gian cho phép. */
+const RUN_BUDGET_MS = 45_000;
+
 function verifyCronSecret(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return true;
@@ -28,21 +34,61 @@ function isWithinSchedule(
     });
     const parts = formatter.formatToParts(now);
     const weekdayStr = parts.find((p) => p.type === 'weekday')?.value || 'Mon';
-    const hour = Number(parts.find((p) => p.type === 'hour')?.value || '12');
-    const dayMap: Record<string, number> = {
-      Sun: 0,
-      Mon: 1,
-      Tue: 2,
-      Wed: 3,
-      Thu: 4,
-      Fri: 5,
-      Sat: 6,
-    };
+    const hour = Number(parts.find((p) => p.type === 'hour')?.value || '12') % 24;
+    const dayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
     const dayNum = dayMap[weekdayStr] ?? 1;
     return scheduleDays.includes(dayNum) && hour >= startHour && hour < endHour;
   } catch {
     return true;
   }
+}
+
+/**
+ * Hộp thư được gửi tiếp khi đã nghỉ đủ một khoảng ngẫu nhiên trong [min, max] giây
+ * kể từ email gần nhất. Mỗi lượt cron gieo lại số ngẫu nhiên, nên khoảng cách thực tế
+ * giữa hai email rải đều trong khoảng đã cấu hình.
+ */
+function hasRested(lastSentAt: Date | null, minSec: number, maxSec: number): boolean {
+  if (!lastSentAt) return true;
+  const lo = Math.max(0, minSec);
+  const hi = Math.max(lo, maxSec);
+  const wait = lo + Math.random() * (hi - lo);
+  return (Date.now() - new Date(lastSentAt).getTime()) / 1000 >= wait;
+}
+
+function isAuthError(err: unknown): boolean {
+  const e = err as { code?: string; responseCode?: number; message?: string };
+  return (
+    e?.code === 'EAUTH' ||
+    e?.responseCode === 535 ||
+    /auth|535|invalid login|username and password/i.test(e?.message || '')
+  );
+}
+
+function stripReplyPrefix(subject: string): string {
+  return subject.replace(/^\s*((re|fw|fwd)\s*:\s*)+/i, '').trim();
+}
+
+interface Account {
+  id: string;
+  email: string;
+  sender_name: string;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  smtp_user: string | null;
+  smtp_pass_encrypted: string | null;
+  sent_today: number;
+  daily_limit: number;
+  last_sent_at: Date | null;
+}
+
+interface DueLead {
+  id: string;
+  lead_id: string;
+  current_step: number;
+  thread_id: string | null;
+  thread_account_id: string | null;
+  thread_subject: string | null;
 }
 
 export async function GET(req: NextRequest) {
@@ -53,7 +99,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'DATABASE_URL not configured' }, { status: 500 });
   }
 
+  const startedAt = Date.now();
+  const outOfTime = () => Date.now() - startedAt > RUN_BUDGET_MS;
   let sentCount = 0;
+  const errors: { account: string; lead: string; error: string }[] = [];
+
   try {
     const campaigns = await query<{
       id: string;
@@ -63,9 +113,15 @@ export async function GET(req: NextRequest) {
       end_hour: number;
       target_timezone: string;
       plain_text_only: boolean;
-    }>("SELECT * FROM public.campaigns WHERE status = 'active'");
+      min_delay_seconds: number;
+      max_delay_seconds: number;
+    }>("SELECT * FROM public.campaigns WHERE status = 'active' ORDER BY created_at ASC");
+
+    // Mỗi hộp thư gửi tối đa 1 email trong một lượt, kể cả khi dùng chung cho nhiều chiến dịch
+    const usedAccounts = new Set<string>();
 
     for (const campaign of campaigns) {
+      if (outOfTime()) break;
       const inWindow = isWithinSchedule(
         campaign.target_timezone,
         campaign.schedule_days || [1, 2, 3, 4, 5],
@@ -74,35 +130,25 @@ export async function GET(req: NextRequest) {
       );
       if (!inWindow) continue;
 
-      const accounts = await query<{
-        id: string;
-        email: string;
-        sender_name: string;
-        smtp_host: string;
-        smtp_port: number;
-        smtp_user: string;
-        smtp_pass_encrypted: string;
-        daily_limit: number;
-        sent_today: number;
-      }>(
-        `SELECT * FROM public.sending_accounts
-         WHERE id = ANY($1::uuid[]) AND status = 'active' AND sent_today < daily_limit
-         ORDER BY sent_today ASC`,
+      const accounts = await query<Account>(
+        `SELECT sa.id, sa.email, sa.sender_name, sa.smtp_host, sa.smtp_port, sa.smtp_user,
+                sa.smtp_pass_encrypted, sa.sent_today, sa.daily_limit,
+                (SELECT max(m.sent_at)
+                   FROM public.email_messages m
+                   JOIN public.email_threads t ON t.id = m.thread_id
+                  WHERE t.sending_account_id = sa.id AND m.direction = 'outbound') AS last_sent_at
+         FROM public.sending_accounts sa
+         WHERE sa.id = ANY($1::uuid[]) AND sa.status = 'active' AND sa.sent_today < sa.daily_limit
+           AND sa.smtp_host IS NOT NULL AND sa.smtp_pass_encrypted IS NOT NULL
+         ORDER BY sa.sent_today ASC`,
         [campaign.sending_account_ids || []]
       );
-      if (accounts.length === 0) continue;
-
-      const dueLeads = await query<{
-        id: string;
-        lead_id: string;
-        current_step: number;
-      }>(
-        `SELECT id, lead_id, current_step FROM public.campaign_leads
-         WHERE campaign_id = $1 AND is_completed = false AND next_send_at <= now()
-         ORDER BY next_send_at ASC LIMIT 3`,
-        [campaign.id]
+      const ready = accounts.filter(
+        (a) =>
+          !usedAccounts.has(a.id) &&
+          hasRested(a.last_sent_at, campaign.min_delay_seconds ?? 240, campaign.max_delay_seconds ?? 600)
       );
-      if (dueLeads.length === 0) continue;
+      if (ready.length === 0) continue;
 
       const steps = await query<{
         step_order: number;
@@ -114,10 +160,27 @@ export async function GET(req: NextRequest) {
         [campaign.id]
       );
 
-      let accIdx = 0;
+      // Lấy dư một chút vì có khách phải chờ đúng hộp thư đã gửi email đầu
+      const dueLeads = await query<DueLead>(
+        `SELECT cl.id, cl.lead_id, cl.current_step,
+                t.id AS thread_id, t.sending_account_id AS thread_account_id, t.subject AS thread_subject
+         FROM public.campaign_leads cl
+         LEFT JOIN LATERAL (
+           SELECT id, sending_account_id, subject FROM public.email_threads
+           WHERE lead_id = cl.lead_id AND campaign_id = cl.campaign_id
+           ORDER BY created_at ASC LIMIT 1
+         ) t ON true
+         WHERE cl.campaign_id = $1 AND cl.is_completed = false AND cl.next_send_at <= now()
+         ORDER BY cl.next_send_at ASC
+         LIMIT $2`,
+        [campaign.id, ready.length * 5]
+      );
+
       for (const cl of dueLeads) {
-        const nextStepOrder = (cl.current_step || 0) + 1;
-        const step = steps.find((s) => s.step_order === nextStepOrder);
+        if (ready.length === 0 || outOfTime()) break;
+
+        const stepOrder = (cl.current_step || 0) + 1;
+        const step = steps.find((s) => s.step_order === stepOrder);
         if (!step) {
           await query('UPDATE public.campaign_leads SET is_completed = true WHERE id = $1', [cl.id]);
           continue;
@@ -131,78 +194,126 @@ export async function GET(req: NextRequest) {
           company_name: string;
           hs_code: string;
           product_category: string;
+          country: string;
           status: string;
         }>('SELECT * FROM public.leads WHERE id = $1 LIMIT 1', [cl.lead_id]);
         const lead = leadRows[0];
         if (!lead || ['replied', 'bounced', 'unsubscribed'].includes(lead.status)) {
-          await query('UPDATE public.campaign_leads SET is_completed = true WHERE id = $1', [cl.id]);
+          await query(
+            "UPDATE public.campaign_leads SET is_completed = true, stopped_reason = COALESCE(stopped_reason, 'lead_status') WHERE id = $1",
+            [cl.id]
+          );
           continue;
         }
 
-        const account = accounts[accIdx % accounts.length];
-        accIdx++;
-        if (!account.smtp_host || !account.smtp_user || !account.smtp_pass_encrypted) continue;
+        // Email nhắc phải đi từ đúng hộp thư đã gửi email đầu để khách thấy cùng một người gửi
+        const isFollowUp = Boolean(cl.thread_id);
+        const accIdx = isFollowUp ? ready.findIndex((a) => a.id === cl.thread_account_id) : 0;
+        if (accIdx < 0) continue; // hộp thư đó chưa sẵn sàng, đợi lượt sau
+        const account = ready.splice(accIdx, 1)[0];
+        usedAccounts.add(account.id);
 
-        const password = decryptSecret(account.smtp_pass_encrypted);
-        const transporter = nodemailer.createTransport({
-          host: account.smtp_host,
-          port: account.smtp_port || 587,
-          secure: account.smtp_port === 465,
-          auth: { user: account.smtp_user, pass: password },
-        });
-
-        const subject = parseTemplate(step.subject_template, lead);
+        let subject: string;
+        let inReplyTo: string | undefined;
+        let references: string[] | undefined;
+        if (isFollowUp) {
+          const original = stripReplyPrefix(cl.thread_subject || parseTemplate(step.subject_template, lead));
+          subject = `Re: ${original}`;
+          const prev = await query<{ message_id_header: string }>(
+            `SELECT message_id_header FROM public.email_messages
+             WHERE thread_id = $1 AND message_id_header IS NOT NULL
+             ORDER BY sent_at ASC`,
+            [cl.thread_id]
+          );
+          references = prev.map((p) => p.message_id_header);
+          inReplyTo = references[references.length - 1];
+        } else {
+          subject = parseTemplate(step.subject_template, lead);
+        }
         const bodyText = parseTemplate(step.body_template, lead);
 
-        const info = await transporter.sendMail({
-          from: `"${account.sender_name}" <${account.email}>`,
-          to: lead.email,
-          subject,
-          text: bodyText,
-          html: campaign.plain_text_only ? undefined : bodyText.replace(/\n/g, '<br/>'),
-        });
+        let messageId: string | null = null;
+        try {
+          const transporter = nodemailer.createTransport({
+            host: account.smtp_host!,
+            port: account.smtp_port || 587,
+            secure: account.smtp_port === 465,
+            auth: { user: account.smtp_user || account.email, pass: decryptSecret(account.smtp_pass_encrypted!) },
+            connectionTimeout: 15_000,
+            greetingTimeout: 10_000,
+            socketTimeout: 20_000,
+          });
+          const info = await transporter.sendMail({
+            from: `"${account.sender_name}" <${account.email}>`,
+            to: lead.email,
+            subject,
+            text: bodyText,
+            html: campaign.plain_text_only ? undefined : bodyText.replace(/\n/g, '<br/>'),
+            inReplyTo,
+            references,
+          });
+          messageId = info.messageId || null;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          errors.push({ account: account.email, lead: lead.email, error: message });
+          // Sai mật khẩu: tắt hộp thư để hiện cảnh báo, các lỗi khác chỉ ghi lại và thử lại lượt sau
+          await query(
+            `UPDATE public.sending_accounts
+             SET last_error = $2, status = CASE WHEN $3 THEN 'error'::account_status ELSE status END
+             WHERE id = $1`,
+            [account.id, message.slice(0, 500), isAuthError(err)]
+          );
+          continue;
+        }
 
-        await query('UPDATE public.sending_accounts SET sent_today = sent_today + 1 WHERE id = $1', [
-          account.id,
-        ]);
+        await query(
+          'UPDATE public.sending_accounts SET sent_today = sent_today + 1, last_error = NULL WHERE id = $1',
+          [account.id]
+        );
         if (lead.status === 'new') {
           await query("UPDATE public.leads SET status = 'contacted' WHERE id = $1", [lead.id]);
         }
 
-        const threadRows = await query<{ id: string }>(
-          `INSERT INTO public.email_threads (lead_id, campaign_id, sending_account_id, subject, last_message_at, is_read, sentiment)
-           VALUES ($1, $2, $3, $4, now(), true, 'none') RETURNING id`,
-          [lead.id, campaign.id, account.id, subject]
-        );
-        if (threadRows[0]) {
+        let threadId = cl.thread_id;
+        if (threadId) {
+          await query('UPDATE public.email_threads SET last_message_at = now() WHERE id = $1', [threadId]);
+        } else {
+          const threadRows = await query<{ id: string }>(
+            `INSERT INTO public.email_threads (lead_id, campaign_id, sending_account_id, subject, last_message_at, is_read, sentiment)
+             VALUES ($1, $2, $3, $4, now(), true, 'none') RETURNING id`,
+            [lead.id, campaign.id, account.id, subject]
+          );
+          threadId = threadRows[0]?.id ?? null;
+        }
+        if (threadId) {
           await query(
             `INSERT INTO public.email_messages (thread_id, message_id_header, direction, body_text, sent_at, status)
              VALUES ($1, $2, 'outbound', $3, now(), 'sent')`,
-            [threadRows[0].id, info.messageId || null, bodyText]
+            [threadId, messageId, bodyText]
           );
         }
 
-        const nextStep = steps.find((s) => s.step_order === nextStepOrder + 1);
+        const nextStep = steps.find((s) => s.step_order === stepOrder + 1);
         if (nextStep) {
           await query(
             `UPDATE public.campaign_leads
-             SET current_step = $1, next_send_at = now() + ($2 || ' days')::interval
+             SET current_step = $1, next_send_at = now() + make_interval(days => $2)
              WHERE id = $3`,
-            [nextStepOrder, String(nextStep.delay_days || 1), cl.id]
+            [stepOrder, Math.max(1, nextStep.delay_days || 1), cl.id]
           );
         } else {
           await query(
             'UPDATE public.campaign_leads SET current_step = $1, is_completed = true WHERE id = $2',
-            [nextStepOrder, cl.id]
+            [stepOrder, cl.id]
           );
         }
         sentCount++;
       }
     }
 
-    return NextResponse.json({ success: true, sentCount });
+    return NextResponse.json({ success: true, sentCount, errors });
   } catch (err) {
     console.error('Cron send-batch error:', err);
-    return NextResponse.json({ error: 'Cron send-batch failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Cron send-batch failed', sentCount, errors }, { status: 500 });
   }
 }
