@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Plus,
   Play,
@@ -10,14 +10,18 @@ import {
   Clock,
   CheckCircle2,
   Sparkles,
-  Upload,
   Eye,
   ChevronRight,
   ChevronLeft,
+  UserPlus,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
-import Papa from 'papaparse';
 import { Campaign, Lead, SendingAccount } from '@/lib/types';
 import { parseTemplate } from '@/lib/spintax';
+import { LeadPicker } from '@/components/campaigns/LeadPicker';
+import { AddLeadsToCampaignModal } from '@/components/campaigns/AddLeadsToCampaignModal';
+import { ImportLeadsModal } from '@/components/leads/ImportLeadsModal';
 
 const STEPS = [
   { num: 1, title: 'Chọn tệp khách hàng', icon: Users },
@@ -33,24 +37,93 @@ export default function CampaignsPage() {
   const [showWizard, setShowWizard] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
 
+  const [selectedAccounts, setSelectedAccounts] = useState<string[]>([]);
+
+  const loadCampaigns = useCallback(
+    () =>
+      fetch('/api/campaigns')
+        .then((r) => r.json())
+        .then((d) => {
+          if (Array.isArray(d.campaigns)) setCampaigns(d.campaigns);
+        })
+        .catch(console.error),
+    []
+  );
+
+  const loadLeads = useCallback(
+    () =>
+      fetch('/api/leads?limit=20000')
+        .then((r) => r.json())
+        .then((d) => {
+          const list: Lead[] = Array.isArray(d.leads) ? d.leads : [];
+          setLeads(list);
+          return list;
+        })
+        .catch((err) => {
+          console.error(err);
+          return [] as Lead[];
+        }),
+    []
+  );
+
   useEffect(() => {
-    Promise.all([
-      fetch('/api/campaigns').then((r) => r.json()),
-      fetch('/api/accounts').then((r) => r.json()),
-      fetch('/api/leads').then((r) => r.json()),
-    ])
-      .then(([cData, aData, lData]) => {
-        if (Array.isArray(cData.campaigns)) setCampaigns(cData.campaigns);
-        if (Array.isArray(aData.accounts)) setAccounts(aData.accounts);
-        if (Array.isArray(lData.leads)) setLeads(lData.leads);
+    loadCampaigns();
+    loadLeads();
+    fetch('/api/accounts')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!Array.isArray(d.accounts)) return;
+        const list: SendingAccount[] = d.accounts;
+        setAccounts(list);
+        // Mặc định chọn tất cả hộp thư vệ tinh đang hoạt động
+        setSelectedAccounts(
+          list
+            .filter((a) => a.account_type === 'outreach_satellite' && a.status === 'active')
+            .map((a) => a.id)
+        );
       })
       .catch(console.error);
-  }, []);
+  }, [loadCampaigns, loadLeads]);
+
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 4000);
+  };
+
+  // Import CSV mở từ trình tạo (wizard) hoặc từ hộp thoại thêm khách vào chiến dịch có sẵn
+  const [importOpen, setImportOpen] = useState(false);
+  const [addToCampaign, setAddToCampaign] = useState<Campaign | null>(null);
+  const [addSelected, setAddSelected] = useState<Set<string>>(new Set());
+
+  const handleImported = async (emails: string[]) => {
+    const list = await loadLeads();
+    const emailSet = new Set(emails);
+    const role = addToCampaign ? addToCampaign.target_type : targetType;
+    const ids = list
+      .filter((l) => emailSet.has(l.email.toLowerCase()))
+      .filter((l) => role === 'mixed' || l.role_type === role)
+      .filter((l) => l.status !== 'bounced' && l.status !== 'unsubscribed')
+      .map((l) => l.id);
+    if (addToCampaign) {
+      setAddSelected((prev) => new Set([...prev, ...ids]));
+    } else {
+      setSelectedLeadIds((prev) => new Set([...prev, ...ids]));
+    }
+  };
 
   // Wizard State
-  const [name, setName] = useState('Chiến dịch Tiếp cận Buyer Mỹ Q1/2027');
+  const [name, setName] = useState('');
   const [targetType, setTargetType] = useState<'buyer' | 'supplier'>('buyer');
-  const [importedCount, setImportedCount] = useState<number>(0);
+  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+
+  const changeTarget = (next: 'buyer' | 'supplier') => {
+    if (next === targetType) return;
+    setTargetType(next);
+    setSelectedLeadIds(new Set()); // khách đã chọn thuộc đối tượng cũ
+  };
   const [subject1, setSubject1] = useState(
     '{Nguồn cung|Nhà máy} {{product_category}} đạt chuẩn FDA cho {{Tên_Công_Ty}}'
   );
@@ -65,7 +138,6 @@ export default function CampaignsPage() {
   const [spintaxPreview, setSpintaxPreview] = useState<{ subject: string; body: string } | null>(
     null
   );
-  const [selectedAccounts, setSelectedAccounts] = useState<string[]>(['acc-1', 'acc-3']);
   const [startHour, setStartHour] = useState(8);
   const [endHour, setEndHour] = useState(17);
   const [minDelaySec, setMinDelaySec] = useState(240);
@@ -74,18 +146,6 @@ export default function CampaignsPage() {
   const satelliteAccounts = accounts.filter(
     (a) => a.account_type === 'outreach_satellite'
   );
-
-  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (results) => {
-        setImportedCount(results.data.length);
-      },
-    });
-  };
 
   const handlePreviewSpintax = () => {
     const sampleLead = leads.find((l) => l.role_type === targetType) || leads[0] || {
@@ -111,6 +171,9 @@ export default function CampaignsPage() {
   };
 
   const handleLaunchCampaign = async () => {
+    setLaunchError(null);
+    setLaunching(true);
+    try {
     const res = await fetch('/api/campaigns', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -123,6 +186,7 @@ export default function CampaignsPage() {
         target_timezone: targetType === 'buyer' ? 'America/New_York' : 'Asia/Ho_Chi_Minh',
         min_delay_seconds: minDelaySec,
         max_delay_seconds: maxDelaySec,
+        lead_ids: Array.from(selectedLeadIds),
         steps: [
           { step_order: 1, delay_days: 0, subject_template: subject1, body_template: body1 },
           { step_order: 2, delay_days: delayDays2, subject_template: subject2, body_template: body2 },
@@ -130,11 +194,24 @@ export default function CampaignsPage() {
       }),
     });
     const data = await res.json();
-    if (data.campaign) {
-      setCampaigns((prev) => [data.campaign, ...prev]);
+    if (!res.ok || !data.campaign) {
+      setLaunchError(data.error || 'Không tạo được chiến dịch');
+      return;
     }
+    setCampaigns((prev) => [data.campaign, ...prev]);
     setShowWizard(false);
     setWizardStep(1);
+    setName('');
+    setSelectedLeadIds(new Set());
+    showToast(
+      `Đã bật chiến dịch với ${data.leadsAdded} khách hàng` +
+        (data.leadsExcluded ? ` (bỏ qua ${data.leadsExcluded} khách lỗi mail hoặc hủy nhận)` : '')
+    );
+    } catch {
+      setLaunchError('Không kết nối được tới máy chủ');
+    } finally {
+      setLaunching(false);
+    }
   };
 
   const toggleCampaignStatus = async (id: string) => {
@@ -153,8 +230,16 @@ export default function CampaignsPage() {
 
   const estimatedDailyCapacity = selectedAccounts.reduce((sum, id) => {
     const acc = satelliteAccounts.find((a) => a.id === id);
-    return sum + (acc?.daily_limit || 30);
+    return sum + (acc?.daily_limit || 0);
   }, 0);
+  const estimatedDays =
+    estimatedDailyCapacity > 0 ? Math.ceil(selectedLeadIds.size / estimatedDailyCapacity) : 0;
+
+  const missing: string[] = [];
+  if (!name.trim()) missing.push('Đặt tên chiến dịch (bước 1)');
+  if (selectedLeadIds.size === 0) missing.push('Chọn ít nhất một khách hàng (bước 1)');
+  if (!subject1.trim() || !body1.trim()) missing.push('Nhập tiêu đề và nội dung email mở đầu (bước 2)');
+  if (selectedAccounts.length === 0) missing.push('Chọn ít nhất một hộp thư gửi (bước 3)');
 
   return (
     <div className="space-y-6">
@@ -217,18 +302,19 @@ export default function CampaignsPage() {
           {/* Step 1 */}
           {wizardStep === 1 && (
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Tên chiến dịch
-                </label>
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Tên chiến dịch
+                  </label>
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="vd: Tiếp cận Buyer Mỹ ngành hạt điều Q1/2027"
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Đối tượng mục tiêu
@@ -236,7 +322,7 @@ export default function CampaignsPage() {
                   <div className="mt-1.5 flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setTargetType('buyer')}
+                      onClick={() => changeTarget('buyer')}
                       className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium ${
                         targetType === 'buyer'
                           ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -247,7 +333,7 @@ export default function CampaignsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setTargetType('supplier')}
+                      onClick={() => changeTarget('supplier')}
                       className={`flex-1 rounded-xl border px-3 py-2.5 text-sm font-medium ${
                         targetType === 'supplier'
                           ? 'border-orange-500 bg-orange-50 text-orange-700'
@@ -258,19 +344,23 @@ export default function CampaignsPage() {
                     </button>
                   </div>
                 </div>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Hoặc kéo thả file CSV để Import nhanh
-                  </label>
-                  <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
-                    <Upload className="h-4 w-4 text-slate-400" />
-                    {importedCount > 0
-                      ? `Đã nhận ${importedCount} khách hàng từ CSV`
-                      : 'Chọn file .CSV danh sách khách hàng'}
-                    <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
-                  </label>
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Chọn khách hàng nhận email
+                </label>
+                <p className="mt-0.5 mb-2 text-xs text-slate-500">
+                  Lấy từ Danh bạ theo đối tượng đã chọn. Có danh sách mới thì bấm Import CSV, khách trong file sẽ được
+                  thêm vào Danh bạ và tự động chọn.
+                </p>
+                <LeadPicker
+                  leads={leads}
+                  role={targetType}
+                  selected={selectedLeadIds}
+                  onChange={setSelectedLeadIds}
+                  onImportClick={() => setImportOpen(true)}
+                />
               </div>
             </div>
           )}
@@ -369,6 +459,11 @@ export default function CampaignsPage() {
                 <label className="block text-xs font-semibold text-slate-700">
                   Chọn các hộp thư vệ tinh tham gia xoay vòng
                 </label>
+                {satelliteAccounts.length === 0 && (
+                  <div className="mt-2 rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                    Chưa có hộp thư vệ tinh nào. Admin cần thêm hộp thư ở mục Hộp thư gửi trước.
+                  </div>
+                )}
                 <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {satelliteAccounts.map((acc) => {
                     const checked = selectedAccounts.includes(acc.id);
@@ -390,6 +485,11 @@ export default function CampaignsPage() {
                             <div className="text-sm font-medium text-slate-900">{acc.email}</div>
                             <div className="text-xs text-slate-500">
                               Giới hạn: {acc.daily_limit} mail/ngày · Health {acc.health_score}%
+                              {acc.status !== 'active' && (
+                                <span className="ml-1 font-semibold text-amber-600">
+                                  · {acc.status === 'error' ? 'Đang lỗi' : 'Đang tắt'}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -461,6 +561,24 @@ export default function CampaignsPage() {
               </div>
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
                 <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs text-slate-500">Khách hàng nhận email</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {selectedLeadIds.size.toLocaleString('vi-VN')} khách
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs text-slate-500">Số email trong chuỗi</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {subject2.trim() && body2.trim() ? 2 : 1} email / khách
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs text-slate-500">Thời gian gửi hết email mở đầu</div>
+                  <div className="mt-1 text-lg font-bold text-slate-900">
+                    {estimatedDays > 0 ? `Khoảng ${estimatedDays} ngày làm việc` : '—'}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
                   <div className="text-xs text-slate-500">Hộp thư xoay vòng</div>
                   <div className="mt-1 text-lg font-bold text-slate-900">
                     {selectedAccounts.length} hộp thư
@@ -477,6 +595,25 @@ export default function CampaignsPage() {
                   <div className="mt-1 text-lg font-bold text-blue-600">Đang bật</div>
                 </div>
               </div>
+
+              {missing.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                  <div className="mb-1 flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Cần hoàn thành trước khi bật chiến dịch:
+                  </div>
+                  <ul className="list-disc space-y-0.5 pl-5">
+                    {missing.map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {launchError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                  {launchError}
+                </div>
+              )}
             </div>
           )}
 
@@ -505,9 +642,10 @@ export default function CampaignsPage() {
               <button
                 type="button"
                 onClick={handleLaunchCampaign}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                disabled={launching || missing.length > 0}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                <Play className="h-4 w-4" />
+                {launching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                 Bật Chiến Dịch Ngay
               </button>
             )}
@@ -545,6 +683,12 @@ export default function CampaignsPage() {
                   </span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{camp.name}</h3>
+                {(camp.leads_count || 0) === 0 && (
+                  <p className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Chưa có khách hàng nào, chiến dịch sẽ không gửi email. Bấm Thêm khách.
+                  </p>
+                )}
                 <p className="text-xs text-slate-500">
                   Khung giờ: {camp.start_hour}:00 – {camp.end_hour}:00 ({camp.target_timezone}) ·{' '}
                   {camp.sending_account_ids.length} hộp thư xoay vòng
@@ -564,6 +708,16 @@ export default function CampaignsPage() {
                     {camp.replied_count || 0} ({replyRate}%)
                   </div>
                 </div>
+                <button
+                  onClick={() => {
+                    setAddSelected(new Set());
+                    setAddToCampaign(camp);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Thêm khách
+                </button>
                 <button
                   onClick={() => toggleCampaignStatus(camp.id)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
@@ -589,6 +743,36 @@ export default function CampaignsPage() {
           );
         })}
       </div>
+
+      {addToCampaign && (
+        <AddLeadsToCampaignModal
+          campaign={addToCampaign}
+          leads={leads}
+          selected={addSelected}
+          onSelectedChange={setAddSelected}
+          onClose={() => setAddToCampaign(null)}
+          onImportClick={() => setImportOpen(true)}
+          onAdded={(added, skipped) => {
+            setAddToCampaign(null);
+            loadCampaigns();
+            showToast(
+              `Đã thêm ${added} khách hàng vào chiến dịch` +
+                (skipped ? ` (bỏ qua ${skipped} khách đã có hoặc không gửi được)` : '')
+            );
+          }}
+        />
+      )}
+
+      {importOpen && (
+        <ImportLeadsModal onClose={() => setImportOpen(false)} onImported={handleImported} />
+      )}
+
+      {toastMsg && (
+        <div className="fixed right-5 bottom-5 z-[60] flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
+          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+          {toastMsg}
+        </div>
+      )}
     </div>
   );
 }

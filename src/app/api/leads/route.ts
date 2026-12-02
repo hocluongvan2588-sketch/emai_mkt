@@ -1,16 +1,20 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { connection, NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { buildLead, isKnownRole, isValidEmail, LEAD_FIELDS, LeadInput, parseRole } from '@/lib/lead-import';
 import type { Lead, LeadRoleType } from '@/lib/types';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  await connection();
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ leads: [] });
   }
   try {
+    const requested = Number(req.nextUrl.searchParams.get('limit'));
+    const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 20000) : 500;
     const leads = await query(
-      'SELECT * FROM public.leads ORDER BY created_at DESC LIMIT 500'
+      'SELECT * FROM public.leads ORDER BY created_at DESC LIMIT $1',
+      [limit]
     );
     return NextResponse.json({ leads });
   } catch (err) {

@@ -287,9 +287,14 @@ export default function GuidePage() {
               khách đó sẽ tự dừng.
             </p>
             <p>
-              Danh sách chiến dịch hiển thị trạng thái (Đang chạy hoặc Tạm dừng), đối tượng, khung
-              giờ gửi, số email đã gửi và tỷ lệ phản hồi. Bấm <b>Tạm dừng</b> hoặc <b>Tiếp tục</b>{' '}
-              để điều khiển từng chiến dịch.
+              Danh sách chiến dịch hiển thị trạng thái (Đang chạy hoặc Tạm dừng), đối tượng và khung
+              giờ gửi. Cột <b>Đã gửi</b> là số khách đã nhận email mở đầu trên tổng số khách trong
+              chiến dịch. Cột <b>Phản hồi</b> là số khách đã trả lời. Bấm <b>Tạm dừng</b> hoặc{' '}
+              <b>Tiếp tục</b> để điều khiển từng chiến dịch.
+            </p>
+            <p>
+              Chiến dịch chưa có khách hàng nào sẽ hiện dòng cảnh báo màu cam. Chiến dịch như vậy
+              không gửi được email, cần bấm <b>Thêm khách</b> để bổ sung.
             </p>
             <Screenshot
               src="/huong-dan/06-danh-sach-chien-dich.png"
@@ -304,13 +309,30 @@ export default function GuidePage() {
             </p>
 
             <p>
-              <b>Bước 1. Chọn tệp khách hàng.</b> Đặt tên chiến dịch, chọn đối tượng là Buyer quốc
-              tế hoặc Supplier Việt Nam. Khách hàng cần có sẵn trong Danh bạ (xem mục 6 để thêm hoặc import từ file CSV).
+              <b>Bước 1. Chọn tệp khách hàng.</b> Đặt tên chiến dịch và chọn đối tượng là Buyer quốc
+              tế hoặc Supplier Việt Nam. Bên dưới là danh sách khách trong Danh bạ thuộc đối tượng đó.
             </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Tích chọn từng khách, hoặc bấm <b>Chọn tất cả</b> để chọn mọi khách đang hiện.</li>
+              <li>
+                Gõ vào ô lọc (ví dụ mã HS <Code>0801</Code> hoặc <Code>US</Code>) rồi bấm Chọn tất cả
+                để chọn nhanh theo nhóm.
+              </li>
+              <li>
+                Mặc định chỉ hiện khách <b>chưa liên hệ</b>. Muốn gửi cho cả khách đã từng nhận email,
+                đổi ô bên cạnh sang &quot;Tất cả khách còn gửi được&quot;.
+              </li>
+              <li>
+                Có danh sách mới thì bấm <b>Import CSV</b> ngay tại đây. Khách trong file được lưu vào
+                Danh bạ và tự động được chọn cho chiến dịch.
+              </li>
+              <li>Khách có trạng thái Lỗi mail hoặc Hủy nhận không hiện trong danh sách này.</li>
+              <li>Đổi đối tượng Buyer/Supplier sẽ bỏ chọn toàn bộ khách đã chọn trước đó.</li>
+            </ul>
             <Screenshot
               src="/huong-dan/07-chien-dich-buoc-1.png"
               alt="Bước 1 tạo chiến dịch"
-              caption="Hình 8. Bước 1: đặt tên, chọn đối tượng và tải file CSV"
+              caption="Hình 8. Bước 1: đặt tên, chọn đối tượng và chọn khách hàng"
             />
 
             <p>
@@ -348,8 +370,8 @@ export default function GuidePage() {
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                Tích chọn các hộp thư vệ tinh sẽ tham gia gửi. Hệ thống chia đều email cho các hộp
-                thư được chọn.
+                Tích chọn các hộp thư vệ tinh sẽ tham gia gửi. Mặc định đã chọn sẵn mọi hộp thư đang
+                bật. Hệ thống ưu tiên hộp thư gửi ít nhất trong ngày nên email được chia đều.
               </li>
               <li>
                 <b>Khung giờ gửi</b> tính theo múi giờ của khách. Ví dụ đặt 8 đến 17 giờ cho Buyer
@@ -367,9 +389,13 @@ export default function GuidePage() {
             />
 
             <p>
-              <b>Bước 4. Kiểm tra và khởi chạy.</b> Xem lại số hộp thư, công suất tối đa mỗi ngày
-              (tổng hạn mức của các hộp thư đã chọn) và chế độ tự dừng khi có phản hồi. Bấm{' '}
-              <b>Bật Chiến Dịch Ngay</b> để bắt đầu.
+              <b>Bước 4. Kiểm tra và khởi chạy.</b> Xem lại số khách, số email trong chuỗi, thời
+              gian dự kiến gửi hết email mở đầu, số hộp thư và công suất tối đa mỗi ngày (tổng hạn mức
+              của các hộp thư đã chọn). Bấm <b>Bật Chiến Dịch Ngay</b> để bắt đầu.
+            </p>
+            <p>
+              Nếu còn thiếu tên chiến dịch, khách hàng, nội dung email hoặc hộp thư, nút bật bị khóa
+              và màn hình liệt kê những mục cần bổ sung.
             </p>
             <Screenshot
               src="/huong-dan/10-chien-dich-buoc-4.png"
@@ -380,6 +406,25 @@ export default function GuidePage() {
               Đọc kỹ email ở bước 2 trước khi bật. Email đã gửi đi thì không thu hồi được. Nếu phát
               hiện sai sót sau khi chạy, bấm Tạm dừng ngay ở danh sách chiến dịch.
             </Note>
+
+            <p className="font-semibold text-slate-900">Thêm khách vào chiến dịch đang chạy</p>
+            <Steps
+              items={[
+                <>
+                  Ở danh sách chiến dịch, bấm <b>Thêm khách</b> trên chiến dịch cần bổ sung.
+                </>,
+                'Chọn khách giống như bước 1 khi tạo chiến dịch, hoặc bấm Import CSV để nạp danh sách mới.',
+                <>
+                  Bấm <b>Thêm ... khách hàng</b>. Khách đã có trong chiến dịch sẽ được bỏ qua, khách
+                  mới nhận email mở đầu ở lượt gửi kế tiếp.
+                </>,
+              ]}
+            />
+            <Screenshot
+              src="/huong-dan/19-them-khach-vao-chien-dich.png"
+              alt="Thêm khách vào chiến dịch đang chạy"
+              caption="Hình 12. Thêm khách vào chiến dịch đang chạy"
+            />
           </Section>
 
           <Section id="danh-ba" title="6. Danh bạ khách hàng">
@@ -391,7 +436,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/11-danh-ba.png"
               alt="Danh bạ khách hàng"
-              caption="Hình 12. Danh bạ khách hàng"
+              caption="Hình 13. Danh bạ khách hàng"
             />
 
             <p className="font-semibold text-slate-900">Thêm từng khách hàng</p>
@@ -411,7 +456,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/14-them-khach-hang.png"
               alt="Form thêm khách hàng"
-              caption="Hình 13. Form thêm khách hàng"
+              caption="Hình 14. Form thêm khách hàng"
             />
             <p>Nếu email đã có trong danh bạ, hệ thống báo lỗi và không tạo bản ghi thứ hai.</p>
 
@@ -433,17 +478,17 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/15-import-chon-file.png"
               alt="Chọn file CSV để import"
-              caption="Hình 14. Chọn file CSV và tải file mẫu"
+              caption="Hình 15. Chọn file CSV và tải file mẫu"
             />
             <Screenshot
               src="/huong-dan/16-import-xem-truoc.png"
               alt="Xem trước dữ liệu import"
-              caption="Hình 15. Xem trước, ghép cột và chọn cách xử lý email trùng"
+              caption="Hình 16. Xem trước, ghép cột và chọn cách xử lý email trùng"
             />
             <Screenshot
               src="/huong-dan/17-import-ket-qua.png"
               alt="Kết quả import"
-              caption="Hình 16. Kết quả sau khi import"
+              caption="Hình 17. Kết quả sau khi import"
             />
             <p>Một số điểm cần biết về file CSV:</p>
             <ul className="list-disc space-y-1 pl-5">
@@ -513,7 +558,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/12-hop-thu-gui.png"
               alt="Danh sách hộp thư gửi"
-              caption="Hình 17. Danh sách hộp thư gửi"
+              caption="Hình 18. Danh sách hộp thư gửi"
             />
             <p className="font-semibold text-slate-900">Thêm hộp thư mới</p>
             <Steps
@@ -533,7 +578,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/13-them-hop-thu.png"
               alt="Form thêm hộp thư mới"
-              caption="Hình 18. Form thêm hộp thư mới"
+              caption="Hình 19. Form thêm hộp thư mới"
             />
             <Note>
               Với Gmail và Outlook, không dùng mật khẩu đăng nhập thông thường. Cần bật xác minh hai

@@ -255,7 +255,7 @@ export default function LeadsPage() {
       )}
 
       {showImport && (
-        <ImportLeadsModal onClose={() => setShowImport(false)} onImported={loadLeads} />
+        <ImportLeadsModal onClose={() => setShowImport(false)} onImported={() => loadLeads()} />
       )}
     </div>
   );

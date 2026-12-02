@@ -86,7 +86,8 @@ export async function GET(req: NextRequest) {
         sent_today: number;
       }>(
         `SELECT * FROM public.sending_accounts
-         WHERE id = ANY($1::uuid[]) AND status = 'active' AND sent_today < daily_limit`,
+         WHERE id = ANY($1::uuid[]) AND status = 'active' AND sent_today < daily_limit
+         ORDER BY sent_today ASC`,
         [campaign.sending_account_ids || []]
       );
       if (accounts.length === 0) continue;
