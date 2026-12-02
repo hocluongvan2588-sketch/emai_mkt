@@ -124,13 +124,23 @@ export async function GET(req: NextRequest) {
         }
         await client.logout();
       } catch (err) {
-        console.error(`IMAP sync error for ${account.email}:`, err);
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`IMAP sync error for ${account.email}:`, message);
+        accountErrors.push({ email: account.email, error: message });
       }
     }
 
-    return NextResponse.json({ success: true, syncedCount });
+    return NextResponse.json({
+      success: true,
+      syncedCount,
+      errors: accountErrors,
+    });
   } catch (err) {
-    console.error('Cron imap-sync error:', err);
-    return NextResponse.json({ error: 'Cron imap-sync failed' }, { status: 500 });
+    const details = err instanceof Error ? err.message : String(err);
+    console.error('Cron imap-sync error:', details);
+    return NextResponse.json(
+      { error: 'Cron imap-sync failed', details },
+      { status: 500 }
+    );
   }
 }
