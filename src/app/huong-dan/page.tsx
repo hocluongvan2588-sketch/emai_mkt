@@ -305,7 +305,7 @@ export default function GuidePage() {
 
             <p>
               <b>Bước 1. Chọn tệp khách hàng.</b> Đặt tên chiến dịch, chọn đối tượng là Buyer quốc
-              tế hoặc Supplier Việt Nam. Nếu có danh sách riêng, bấm vào ô tải tệp để chọn file CSV.
+              tế hoặc Supplier Việt Nam. Khách hàng cần có sẵn trong Danh bạ (xem mục 6 để thêm hoặc import từ file CSV).
             </p>
             <Screenshot
               src="/huong-dan/07-chien-dich-buoc-1.png"
@@ -393,6 +393,79 @@ export default function GuidePage() {
               alt="Danh bạ khách hàng"
               caption="Hình 12. Danh bạ khách hàng"
             />
+
+            <p className="font-semibold text-slate-900">Thêm từng khách hàng</p>
+            <Steps
+              items={[
+                <>
+                  Bấm <b>Thêm khách hàng</b> ở góc phải.
+                </>,
+                'Chọn vai trò Buyer Quốc tế hoặc Supplier Việt Nam.',
+                'Nhập email (bắt buộc) và các thông tin khác nếu có. Ô Tên được dùng cho biến {{first_name}} khi soạn email, nên điền tên gọi của người liên hệ.',
+                'Quốc gia nhập mã 2 chữ cái như US, DE, VN hoặc tên nước. Bỏ trống thì Buyer mặc định là US, Supplier mặc định là VN. Múi giờ của khách được tự suy ra từ quốc gia.',
+                <>
+                  Bấm <b>Lưu khách hàng</b>.
+                </>,
+              ]}
+            />
+            <Screenshot
+              src="/huong-dan/14-them-khach-hang.png"
+              alt="Form thêm khách hàng"
+              caption="Hình 13. Form thêm khách hàng"
+            />
+            <p>Nếu email đã có trong danh bạ, hệ thống báo lỗi và không tạo bản ghi thứ hai.</p>
+
+            <p className="font-semibold text-slate-900">Import danh sách từ file CSV</p>
+            <Steps
+              items={[
+                <>
+                  Bấm <b>Import CSV</b>. Lần đầu nên bấm <b>Tải file mẫu</b> để xem đúng định dạng.
+                </>,
+                'Kéo thả file vào khung hoặc bấm vào khung để chọn file.',
+                'Kiểm tra phần xem trước: số dòng hợp lệ, số dòng sai email, số dòng trùng. Các dòng lỗi được tô đỏ và sẽ không được lưu.',
+                'Nếu tên cột trong file khác với mẫu, chọn lại ở phần "Ghép cột" cho đúng trường. Cột nào không cần thì để "Bỏ qua".',
+                'Chọn vai trò áp dụng cho các dòng không ghi vai trò, và cách xử lý khi email đã có trong danh bạ.',
+                <>
+                  Bấm <b>Import</b> và chờ đến khi hiện bảng kết quả.
+                </>,
+              ]}
+            />
+            <Screenshot
+              src="/huong-dan/15-import-chon-file.png"
+              alt="Chọn file CSV để import"
+              caption="Hình 14. Chọn file CSV và tải file mẫu"
+            />
+            <Screenshot
+              src="/huong-dan/16-import-xem-truoc.png"
+              alt="Xem trước dữ liệu import"
+              caption="Hình 15. Xem trước, ghép cột và chọn cách xử lý email trùng"
+            />
+            <Screenshot
+              src="/huong-dan/17-import-ket-qua.png"
+              alt="Kết quả import"
+              caption="Hình 16. Kết quả sau khi import"
+            />
+            <p>Một số điểm cần biết về file CSV:</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                Dòng đầu tiên là tên cột. Chỉ cột <b>email</b> là bắt buộc. Tên cột viết tiếng Việt
+                có dấu, không dấu hay tiếng Anh đều được nhận ra, ví dụ <Code>Công ty</Code>,{' '}
+                <Code>cong_ty</Code>, <Code>company_name</Code>.
+              </li>
+              <li>
+                Cột vai trò ghi <Code>buyer</Code> hoặc <Code>supplier</Code> (hoặc &quot;người
+                mua&quot;, &quot;nhà cung cấp&quot;).
+              </li>
+              <li>
+                Từ Excel, lưu file bằng <b>File &gt; Save As &gt; CSV UTF-8</b> để giữ đúng dấu tiếng
+                Việt. Chọn loại CSV thường có thể làm lỗi font.
+              </li>
+              <li>Mỗi lần import tối đa 20.000 dòng. File lớn hơn thì chia thành nhiều file.</li>
+              <li>
+                Chọn &quot;Cập nhật theo file&quot; thì khách đã có sẽ được ghi đè bằng dữ liệu
+                trong file. Ô trống trong file không xóa dữ liệu cũ.
+              </li>
+            </ul>
             <p>Ý nghĩa các trạng thái:</p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[480px] text-left text-sm">
@@ -440,7 +513,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/12-hop-thu-gui.png"
               alt="Danh sách hộp thư gửi"
-              caption="Hình 13. Danh sách hộp thư gửi"
+              caption="Hình 17. Danh sách hộp thư gửi"
             />
             <p className="font-semibold text-slate-900">Thêm hộp thư mới</p>
             <Steps
@@ -460,7 +533,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/13-them-hop-thu.png"
               alt="Form thêm hộp thư mới"
-              caption="Hình 14. Form thêm hộp thư mới"
+              caption="Hình 18. Form thêm hộp thư mới"
             />
             <Note>
               Với Gmail và Outlook, không dùng mật khẩu đăng nhập thông thường. Cần bật xác minh hai

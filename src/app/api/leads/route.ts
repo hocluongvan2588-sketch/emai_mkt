@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
+import { getSessionUser } from '@/lib/auth';
+import { buildLead, isKnownRole, isValidEmail, LEAD_FIELDS, LeadInput, parseRole } from '@/lib/lead-import';
+import type { Lead, LeadRoleType } from '@/lib/types';
 
 export async function GET() {
   if (!isDatabaseConfigured()) {
@@ -16,34 +19,155 @@ export async function GET() {
   }
 }
 
+const MAX_ROWS_PER_REQUEST = 1000;
+const MAX_FIELD_LENGTH = 2000;
+
+/** Chỉ giữ các trường đã biết, ép về chuỗi và cắt độ dài. */
+function sanitize(raw: unknown): Partial<Record<keyof LeadInput, string>> {
+  const out: Partial<Record<keyof LeadInput, string>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const { key } of LEAD_FIELDS) {
+    const v = (raw as Record<string, unknown>)[key];
+    if (typeof v === 'string' || typeof v === 'number') {
+      out[key] = String(v).slice(0, MAX_FIELD_LENGTH);
+    }
+  }
+  return out;
+}
+
+type ImportMode = 'skip' | 'update';
+
+/**
+ * Thêm khách hàng vào danh bạ.
+ * - Thêm một người: body là một object khách hàng. Trả 409 nếu email đã tồn tại.
+ * - Import nhiều người: body = { leads: [...], mode: 'skip' | 'update', default_role }.
+ *   Mỗi phần tử của leads là dữ liệu thô theo trường (chưa điền mặc định).
+ *   mode 'skip' bỏ qua email đã có, 'update' cập nhật các ô có dữ liệu (ô trống giữ nguyên).
+ */
 export async function POST(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: 'Vui lòng đăng nhập lại' }, { status: 401 });
+  }
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
   }
+
+  let body: Record<string, unknown>;
   try {
-    const body = await req.json();
-    const rows = await query(
-      `INSERT INTO public.leads (email, first_name, last_name, company_name, role_type, country, hs_code, product_category, customs_note)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (email) DO UPDATE SET
-         company_name = EXCLUDED.company_name,
-         hs_code = EXCLUDED.hs_code
-       RETURNING *`,
-      [
-        body.email,
-        body.first_name || '',
-        body.last_name || '',
-        body.company_name || '',
-        body.role_type || 'buyer',
-        body.country || 'US',
-        body.hs_code || '',
-        body.product_category || '',
-        body.customs_note || '',
-      ]
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Dữ liệu gửi lên không hợp lệ' }, { status: 400 });
+  }
+
+  const isBulk = Array.isArray(body.leads);
+  const rawList = (isBulk ? body.leads : [body]) as unknown[];
+  const mode: ImportMode = body.mode === 'update' ? 'update' : 'skip';
+  const defaultRole: LeadRoleType = body.default_role === 'supplier' ? 'supplier' : 'buyer';
+
+  if (rawList.length === 0) {
+    return NextResponse.json({ error: 'Không có dòng dữ liệu nào' }, { status: 400 });
+  }
+  if (rawList.length > MAX_ROWS_PER_REQUEST) {
+    return NextResponse.json(
+      { error: `Mỗi lần gửi tối đa ${MAX_ROWS_PER_REQUEST} dòng` },
+      { status: 400 }
     );
-    return NextResponse.json({ success: true, lead: rows[0] });
+  }
+
+  // Chuẩn hóa, loại email sai và email trùng trong cùng lần gửi.
+  // *_given cho biết ô đó có dữ liệu thật trong file, để chế độ cập nhật
+  // không ghi đè vai trò / quốc gia / múi giờ cũ bằng giá trị mặc định.
+  const seen = new Set<string>();
+  const valid: (LeadInput & { role_given: boolean; country_given: boolean; timezone_given: boolean })[] = [];
+  let invalid = 0;
+  let duplicated = 0;
+  for (const raw of rawList) {
+    const src = sanitize(raw);
+    const lead = buildLead(src, isBulk ? defaultRole : parseRole(src.role_type, 'buyer'));
+    if (!isValidEmail(lead.email)) {
+      invalid++;
+      continue;
+    }
+    if (seen.has(lead.email)) {
+      duplicated++;
+      continue;
+    }
+    seen.add(lead.email);
+    valid.push({
+      ...lead,
+      role_given: isKnownRole(src.role_type),
+      country_given: Boolean(String(src.country ?? '').trim()),
+      timezone_given: Boolean(String(src.timezone ?? '').trim()),
+    });
+  }
+
+  if (!isBulk && valid.length === 0) {
+    return NextResponse.json({ error: 'Địa chỉ email không hợp lệ' }, { status: 400 });
+  }
+  if (valid.length === 0) {
+    return NextResponse.json({ success: true, inserted: 0, updated: 0, skipped: 0, invalid, duplicated, leads: [] });
+  }
+
+  const conflictClause =
+    mode === 'update'
+      ? `ON CONFLICT (email) DO UPDATE SET
+           first_name = COALESCE(NULLIF(EXCLUDED.first_name, ''), leads.first_name),
+           last_name = COALESCE(NULLIF(EXCLUDED.last_name, ''), leads.last_name),
+           company_name = COALESCE(NULLIF(EXCLUDED.company_name, ''), leads.company_name),
+           role_type = CASE WHEN (SELECT role_given FROM x WHERE x.email = EXCLUDED.email)
+                            THEN EXCLUDED.role_type ELSE leads.role_type END,
+           country = CASE WHEN (SELECT country_given FROM x WHERE x.email = EXCLUDED.email)
+                          THEN EXCLUDED.country ELSE leads.country END,
+           timezone = CASE WHEN (SELECT timezone_given OR country_given FROM x WHERE x.email = EXCLUDED.email)
+                           THEN EXCLUDED.timezone ELSE leads.timezone END,
+           hs_code = COALESCE(NULLIF(EXCLUDED.hs_code, ''), leads.hs_code),
+           product_category = COALESCE(NULLIF(EXCLUDED.product_category, ''), leads.product_category),
+           customs_note = COALESCE(NULLIF(EXCLUDED.customs_note, ''), leads.customs_note),
+           updated_at = now()`
+      : 'ON CONFLICT (email) DO NOTHING';
+
+  try {
+    const rows = await query<Lead & { inserted: boolean }>(
+      `WITH x AS (
+         SELECT * FROM jsonb_to_recordset($1::jsonb) AS r(
+           email text, first_name text, last_name text, company_name text, role_type text,
+           country text, timezone text, hs_code text, product_category text, customs_note text,
+           role_given boolean, country_given boolean, timezone_given boolean
+         )
+       )
+       INSERT INTO public.leads
+         (email, first_name, last_name, company_name, role_type, country, timezone, hs_code, product_category, customs_note)
+       SELECT email, first_name, last_name, company_name, role_type::lead_role_type, country, timezone,
+              hs_code, product_category, customs_note
+       FROM x
+       ${conflictClause}
+       RETURNING *, (xmax = 0) AS inserted`,
+      [JSON.stringify(valid)]
+    );
+
+    const inserted = rows.filter((r) => r.inserted).length;
+    const updated = rows.length - inserted;
+    const skipped = valid.length - rows.length;
+    const leads: Lead[] = rows.map((row) => {
+      const lead: Partial<Lead & { inserted: boolean }> = { ...row };
+      delete lead.inserted;
+      return lead as Lead;
+    });
+
+    if (!isBulk) {
+      if (rows.length === 0) {
+        return NextResponse.json(
+          { error: 'Email này đã có trong danh bạ' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ success: true, lead: leads[0] });
+    }
+
+    return NextResponse.json({ success: true, inserted, updated, skipped, invalid, duplicated, leads });
   } catch (err) {
     console.error('POST /api/leads error:', err);
-    return NextResponse.json({ error: 'Lỗi thêm khách hàng' }, { status: 500 });
+    return NextResponse.json({ error: 'Lỗi lưu khách hàng vào cơ sở dữ liệu' }, { status: 500 });
   }
 }
