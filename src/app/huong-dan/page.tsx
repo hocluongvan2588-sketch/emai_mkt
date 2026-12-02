@@ -1,0 +1,508 @@
+import Image from 'next/image';
+import Link from 'next/link';
+import { NotebookText } from 'lucide-react';
+
+// AppShell chỉ hiển thị nội dung sau khi kiểm tra đăng nhập ở phía client,
+// nên trang này không thể hiện ra ngay khi điều hướng.
+export const instant = false;
+
+type Shot = { src: string; alt: string; caption: string; w?: number; h?: number };
+
+const SECTIONS = [
+  { id: 'dang-nhap', title: '1. Đăng nhập và tạo tài khoản' },
+  { id: 'bo-cuc', title: '2. Bố cục màn hình' },
+  { id: 'tong-quan', title: '3. Tổng quan' },
+  { id: 'hop-thu-tap-trung', title: '4. Hộp thư tập trung' },
+  { id: 'chien-dich', title: '5. Chiến dịch' },
+  { id: 'danh-ba', title: '6. Danh bạ khách hàng' },
+  { id: 'hop-thu-gui', title: '7. Hộp thư gửi (Admin)' },
+  { id: 'cau-hoi', title: '8. Câu hỏi thường gặp' },
+];
+
+function Screenshot({ src, alt, caption, w = 2880, h = 1800 }: Shot) {
+  return (
+    <figure className="my-5">
+      <a
+        href={src}
+        target="_blank"
+        rel="noreferrer"
+        className="block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs transition-shadow hover:shadow-md"
+        title="Bấm để xem ảnh kích thước đầy đủ"
+      >
+        <Image
+          src={src}
+          alt={alt}
+          width={w}
+          height={h}
+          sizes="(max-width: 1024px) 100vw, 900px"
+          className="h-auto w-full"
+        />
+      </a>
+      <figcaption className="mt-2 text-center text-xs text-slate-500">{caption}</figcaption>
+    </figure>
+  );
+}
+
+function Section({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7"
+    >
+      <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+      <div className="guide-body mt-3 space-y-3 text-sm leading-relaxed text-slate-700">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function Steps({ items }: { items: React.ReactNode[] }) {
+  return (
+    <ol className="list-decimal space-y-1.5 pl-5 marker:font-semibold marker:text-slate-500">
+      {items.map((item, i) => (
+        <li key={i}>{item}</li>
+      ))}
+    </ol>
+  );
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      {children}
+    </div>
+  );
+}
+
+function Code({ children }: { children: React.ReactNode }) {
+  return (
+    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12.5px] text-slate-800">
+      {children}
+    </code>
+  );
+}
+
+export default function GuidePage() {
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start gap-3">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+          <NotebookText className="h-6 w-6" />
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Hướng dẫn sử dụng Vexim Mail Engine
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Tài liệu dành cho nhân viên vận hành và quản trị. Đọc lần lượt từ mục 1 nếu mới dùng
+            hệ thống lần đầu.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        {/* Mục lục */}
+        <nav className="lg:sticky lg:top-24 lg:self-start">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="mb-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">
+              Mục lục
+            </div>
+            <ul className="space-y-0.5 text-sm">
+              {SECTIONS.map((s) => (
+                <li key={s.id}>
+                  <a
+                    href={`#${s.id}`}
+                    className="block rounded-lg px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    {s.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </nav>
+
+        <div className="min-w-0 space-y-6">
+          <Section id="dang-nhap" title="1. Đăng nhập và tạo tài khoản">
+            <p>
+              Mở địa chỉ của hệ thống trên trình duyệt. Nếu chưa đăng nhập, hệ thống tự chuyển về
+              trang đăng nhập.
+            </p>
+            <Steps
+              items={[
+                'Nhập Email và Mật khẩu đã được cấp.',
+                <>
+                  Bấm <b>Đăng nhập</b>. Phiên đăng nhập được giữ trong 7 ngày trên trình duyệt đó.
+                </>,
+              ]}
+            />
+            <Screenshot
+              src="/huong-dan/01-dang-nhap.png"
+              alt="Trang đăng nhập"
+              caption="Hình 1. Trang đăng nhập"
+            />
+            <p>
+              Chưa có tài khoản thì chuyển sang tab <b>Đăng ký tài khoản</b>, điền Họ tên, Email,
+              Mật khẩu (tối thiểu 6 ký tự) và chọn vai trò:
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Admin</b>: dùng được toàn bộ chức năng, kể cả thêm và tắt hộp thư gửi.
+              </li>
+              <li>
+                <b>Vận hành</b>: làm việc với Chiến dịch, Hộp thư tập trung và Danh bạ. Không thấy
+                menu Hộp thư gửi.
+              </li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/02-dang-ky.png"
+              alt="Form đăng ký tài khoản"
+              caption="Hình 2. Đăng ký tài khoản và chọn vai trò"
+            />
+            <Note>
+              Tài khoản đầu tiên đăng ký trên hệ thống luôn được cấp quyền Admin, bất kể chọn vai
+              trò nào.
+            </Note>
+          </Section>
+
+          <Section id="bo-cuc" title="2. Bố cục màn hình">
+            <p>Sau khi đăng nhập, màn hình gồm ba phần:</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Thanh menu bên trái</b>: chuyển giữa các màn hình Tổng quan, Hộp thư tập trung,
+                Chiến dịch, Danh bạ khách hàng và Hộp thư gửi.
+              </li>
+              <li>
+                <b>Thanh trên cùng</b>: có nút <b>Hướng dẫn sử dụng</b> (biểu tượng quyển vở) để mở
+                lại tài liệu này bất cứ lúc nào.
+              </li>
+              <li>
+                <b>Góc dưới bên trái</b>: tên người dùng, vai trò và nút Đăng xuất.
+              </li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/00-nut-huong-dan.png"
+              alt="Nút Hướng dẫn sử dụng trên thanh trên cùng"
+              caption="Hình 3. Nút Hướng dẫn sử dụng nằm ở góc phải thanh trên cùng"
+              w={2880}
+              h={280}
+            />
+            <p>
+              Trên điện thoại, menu được thu gọn. Bấm biểu tượng ba gạch ở góc phải để mở menu, biểu
+              tượng quyển vở ngay bên cạnh để mở hướng dẫn.
+            </p>
+          </Section>
+
+          <Section id="tong-quan" title="3. Tổng quan">
+            <p>Màn hình đầu tiên sau khi đăng nhập, dùng để nắm nhanh tình hình gửi mail.</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Bốn ô số liệu</b>: tổng email đã gửi, tỷ lệ phản hồi, số khách đang quan tâm và
+                số tài khoản đã kích hoạt trên Sàn B2B.
+              </li>
+              <li>
+                <b>Biểu đồ 14 ngày</b>: số email gửi và số phản hồi theo từng ngày, tách riêng nhóm
+                Buyer quốc tế và Supplier Việt Nam. Rê chuột lên cột để xem số chính xác.
+              </li>
+              <li>
+                <b>Cảnh báo sức khỏe hạ tầng</b>: liệt kê hộp thư đã dùng từ 85% hạn mức ngày hoặc
+                đang lỗi kết nối SMTP/IMAP, kèm lý do cụ thể.
+              </li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/03-tong-quan.png"
+              alt="Màn hình Tổng quan"
+              caption="Hình 4. Màn hình Tổng quan"
+              w={2880}
+              h={2200}
+            />
+            <Note>
+              Khi một hộp thư báo <b>Lỗi kết nối</b>, thường là do mật khẩu ứng dụng (App Password)
+              đã bị đổi hoặc hết hạn. Báo cho Admin để cập nhật lại trong mục Hộp thư gửi.
+            </Note>
+          </Section>
+
+          <Section id="hop-thu-tap-trung" title="4. Hộp thư tập trung">
+            <p>
+              Mọi thư trả lời của khách gửi về các hộp thư vệ tinh đều được gom vào đây. Không cần
+              đăng nhập từng hộp Gmail hay Outlook riêng lẻ.
+            </p>
+            <p>Màn hình chia làm ba cột:</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Cột trái</b>: danh sách hội thoại. Chấm xanh là thư chưa đọc. Dùng các nút lọc
+                phía trên (Tất cả, Chưa đọc, Buyer Mỹ, Supplier VN, Quan tâm) để thu hẹp danh sách.
+              </li>
+              <li>
+                <b>Cột giữa</b>: nội dung trao đổi. Thư mình gửi đi nằm bên phải (nền xanh), thư
+                khách trả lời nằm bên trái (nền trắng).
+              </li>
+              <li>
+                <b>Cột phải</b>: hồ sơ khách hàng gồm công ty, mã HS, ngành hàng, quốc gia và ghi
+                chú hải quan.
+              </li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/04-hop-thu-tap-trung.png"
+              alt="Hộp thư tập trung"
+              caption="Hình 5. Hộp thư tập trung"
+            />
+            <p className="font-semibold text-slate-900">Trả lời khách</p>
+            <Steps
+              items={[
+                'Bấm vào hội thoại cần trả lời ở cột trái.',
+                'Gõ nội dung vào ô soạn thảo ở cuối cột giữa.',
+                <>
+                  Bấm <b>Gửi phản hồi</b>. Thư được gửi đi từ đúng hộp thư đã liên hệ khách lúc
+                  đầu (hiển thị ở dòng &quot;Reply qua&quot;), nên khách sẽ thấy cùng một người gửi.
+                </>,
+              ]}
+            />
+            <p className="font-semibold text-slate-900">Mời khách lên Sàn B2B</p>
+            <p>
+              Khi khách đã đồng ý, bấm nút xanh lá <b>Tạo tài khoản &amp; Gửi link mời Sàn B2B</b>{' '}
+              ở cột phải. Hệ thống tạo đường dẫn kích hoạt riêng cho khách và điền sẵn thư mời vào ô
+              soạn thảo. Đọc lại, chỉnh sửa nếu cần rồi bấm Gửi phản hồi.
+            </p>
+            <Screenshot
+              src="/huong-dan/05-gui-link-moi.png"
+              alt="Thư mời Sàn B2B được điền sẵn"
+              caption="Hình 6. Thư mời kèm đường dẫn kích hoạt được điền sẵn vào ô soạn thảo"
+            />
+          </Section>
+
+          <Section id="chien-dich" title="5. Chiến dịch">
+            <p>
+              Một chiến dịch là một chuỗi email gửi tự động tới một nhóm khách hàng: email mở đầu
+              và các email nhắc lại sau vài ngày. Khi khách trả lời, các email nhắc còn lại cho
+              khách đó sẽ tự dừng.
+            </p>
+            <p>
+              Danh sách chiến dịch hiển thị trạng thái (Đang chạy hoặc Tạm dừng), đối tượng, khung
+              giờ gửi, số email đã gửi và tỷ lệ phản hồi. Bấm <b>Tạm dừng</b> hoặc <b>Tiếp tục</b>{' '}
+              để điều khiển từng chiến dịch.
+            </p>
+            <Screenshot
+              src="/huong-dan/06-danh-sach-chien-dich.png"
+              alt="Danh sách chiến dịch"
+              caption="Hình 7. Danh sách chiến dịch"
+            />
+
+            <p className="font-semibold text-slate-900">Tạo chiến dịch mới</p>
+            <p>
+              Bấm <b>Tạo chiến dịch mới</b> ở góc phải. Trình tạo gồm 4 bước, dùng nút{' '}
+              <b>Tiếp theo</b> và <b>Quay lại</b> ở cuối khung để di chuyển.
+            </p>
+
+            <p>
+              <b>Bước 1. Chọn tệp khách hàng.</b> Đặt tên chiến dịch, chọn đối tượng là Buyer quốc
+              tế hoặc Supplier Việt Nam. Nếu có danh sách riêng, bấm vào ô tải tệp để chọn file CSV.
+            </p>
+            <Screenshot
+              src="/huong-dan/07-chien-dich-buoc-1.png"
+              alt="Bước 1 tạo chiến dịch"
+              caption="Hình 8. Bước 1: đặt tên, chọn đối tượng và tải file CSV"
+            />
+
+            <p>
+              <b>Bước 2. Soạn chuỗi email.</b> Nhập tiêu đề và nội dung cho email mở đầu, sau đó
+              nhập email nhắc và số ngày chờ sau email đầu.
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Biến cá nhân hóa</b>: bấm các nút <Code>+ {'{{Tên_Công_Ty}}'}</Code>,{' '}
+                <Code>+ {'{{Mã_HS}}'}</Code>, <Code>+ {'{{first_name}}'}</Code> để chèn. Khi gửi,
+                hệ thống thay bằng thông tin thật của từng khách. Ngoài ra còn dùng được{' '}
+                <Code>{'{{Ngành_Hàng}}'}</Code> và <Code>{'{{country}}'}</Code>.
+              </li>
+              <li>
+                <b>Từ ngữ xoay vòng</b>: viết các phương án trong dấu ngoặc nhọn, cách nhau bằng
+                dấu gạch đứng, ví dụ <Code>{'{Chào|Xin chào|Kính gửi}'}</Code>. Mỗi email sẽ lấy
+                ngẫu nhiên một phương án, giúp các email không giống hệt nhau và giảm khả năng bị
+                đưa vào thư rác.
+              </li>
+              <li>
+                Bấm <b>Xem trước ngẫu nhiên</b> để xem thử một email hoàn chỉnh với dữ liệu khách
+                mẫu. Bấm nhiều lần sẽ ra các phiên bản khác nhau.
+              </li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/08-chien-dich-buoc-2.png"
+              alt="Bước 2 soạn chuỗi email"
+              caption="Hình 9. Bước 2: soạn email và xem trước kết quả"
+              w={2880}
+              h={2902}
+            />
+
+            <p>
+              <b>Bước 3. Hộp thư và lịch gửi.</b>
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                Tích chọn các hộp thư vệ tinh sẽ tham gia gửi. Hệ thống chia đều email cho các hộp
+                thư được chọn.
+              </li>
+              <li>
+                <b>Khung giờ gửi</b> tính theo múi giờ của khách. Ví dụ đặt 8 đến 17 giờ cho Buyer
+                Mỹ thì email chỉ đi trong giờ hành chính bên Mỹ.
+              </li>
+              <li>
+                <b>Khoảng nghỉ ngẫu nhiên</b> là thời gian chờ giữa hai email liên tiếp. Nên để từ
+                240 đến 600 giây để giống người thật gửi.
+              </li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/09-chien-dich-buoc-3.png"
+              alt="Bước 3 chọn hộp thư và lịch gửi"
+              caption="Hình 10. Bước 3: chọn hộp thư, khung giờ và khoảng nghỉ"
+            />
+
+            <p>
+              <b>Bước 4. Kiểm tra và khởi chạy.</b> Xem lại số hộp thư, công suất tối đa mỗi ngày
+              (tổng hạn mức của các hộp thư đã chọn) và chế độ tự dừng khi có phản hồi. Bấm{' '}
+              <b>Bật Chiến Dịch Ngay</b> để bắt đầu.
+            </p>
+            <Screenshot
+              src="/huong-dan/10-chien-dich-buoc-4.png"
+              alt="Bước 4 kiểm tra và khởi chạy"
+              caption="Hình 11. Bước 4: kiểm tra cấu hình trước khi chạy"
+            />
+            <Note>
+              Đọc kỹ email ở bước 2 trước khi bật. Email đã gửi đi thì không thu hồi được. Nếu phát
+              hiện sai sót sau khi chạy, bấm Tạm dừng ngay ở danh sách chiến dịch.
+            </Note>
+          </Section>
+
+          <Section id="danh-ba" title="6. Danh bạ khách hàng">
+            <p>Nơi xem toàn bộ khách hàng trong hệ thống và trạng thái chăm sóc của từng người.</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Gõ vào ô tìm kiếm để tìm theo tên công ty, email, mã HS hoặc ngành hàng.</li>
+              <li>Dùng hai ô lọc bên phải để lọc theo vai trò (Buyer/Supplier) và trạng thái.</li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/11-danh-ba.png"
+              alt="Danh bạ khách hàng"
+              caption="Hình 12. Danh bạ khách hàng"
+            />
+            <p>Ý nghĩa các trạng thái:</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] text-left text-sm">
+                <thead className="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-4">Trạng thái</th>
+                    <th className="py-2">Ý nghĩa</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {[
+                    ['Mới', 'Chưa gửi email nào.'],
+                    ['Đang gửi', 'Đang nằm trong một chiến dịch, chưa trả lời.'],
+                    ['Đã phản hồi', 'Khách đã trả lời. Các email nhắc còn lại tự dừng.'],
+                    ['Quan tâm', 'Khách có nhu cầu, cần ưu tiên chăm sóc.'],
+                    ['Đã lên sàn B2B', 'Khách đã kích hoạt tài khoản trên Sàn B2B.'],
+                    ['Lỗi mail', 'Địa chỉ email không tồn tại hoặc bị từ chối. Hệ thống không gửi tiếp.'],
+                    ['Hủy nhận', 'Khách yêu cầu không nhận email nữa.'],
+                  ].map(([k, v]) => (
+                    <tr key={k}>
+                      <td className="py-2 pr-4 font-medium whitespace-nowrap text-slate-900">
+                        {k}
+                      </td>
+                      <td className="py-2 text-slate-600">{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          <Section id="hop-thu-gui" title="7. Hộp thư gửi (Admin)">
+            <p>
+              Chỉ tài khoản Admin thấy mục này. Đây là danh sách các hộp thư dùng để gửi email. Mỗi
+              thẻ cho biết số email đã gửi hôm nay so với hạn mức, điểm sức khỏe và loại hộp thư.
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Thanh tiến độ chuyển màu cam khi đã dùng từ 85% hạn mức, màu đỏ khi lỗi.</li>
+              <li>
+                Công tắc ở góc phải mỗi thẻ dùng để bật hoặc tạm tắt hộp thư. Hộp thư đang tắt sẽ
+                không được dùng để gửi.
+              </li>
+              <li>Số đã gửi trong ngày tự đặt lại về 0 lúc 7 giờ sáng (giờ Việt Nam) mỗi ngày.</li>
+            </ul>
+            <Screenshot
+              src="/huong-dan/12-hop-thu-gui.png"
+              alt="Danh sách hộp thư gửi"
+              caption="Hình 13. Danh sách hộp thư gửi"
+            />
+            <p className="font-semibold text-slate-900">Thêm hộp thư mới</p>
+            <Steps
+              items={[
+                <>
+                  Bấm <b>Thêm hộp thư mới</b>.
+                </>,
+                'Chọn nhà cung cấp: Google Workspace, Microsoft 365, Resend/SES hoặc SMTP riêng. Hệ thống tự điền máy chủ gửi và nhận thư tương ứng.',
+                'Nhập địa chỉ email, tên hiển thị khi gửi (ví dụ: Lan Nguyễn - Vexim Global).',
+                'Nhập App Password (mật khẩu ứng dụng) của hộp thư. Mật khẩu được mã hóa trước khi lưu.',
+                'Đặt giới hạn gửi mỗi ngày. Với hộp thư vệ tinh nên để 30.',
+                <>
+                  Bấm <b>Lưu hộp thư</b>.
+                </>,
+              ]}
+            />
+            <Screenshot
+              src="/huong-dan/13-them-hop-thu.png"
+              alt="Form thêm hộp thư mới"
+              caption="Hình 14. Form thêm hộp thư mới"
+            />
+            <Note>
+              Với Gmail và Outlook, không dùng mật khẩu đăng nhập thông thường. Cần bật xác minh hai
+              bước cho hộp thư rồi tạo App Password trong phần cài đặt bảo mật của tài khoản đó.
+            </Note>
+          </Section>
+
+          <Section id="cau-hoi" title="8. Câu hỏi thường gặp">
+            <dl className="space-y-4">
+              {[
+                [
+                  'Khách trả lời nhưng không thấy trong Hộp thư tập trung?',
+                  'Hệ thống kiểm tra hộp thư định kỳ vài phút một lần nên có thể chậm một chút. Nếu sau 15 phút vẫn chưa thấy, xem mục Cảnh báo ở màn hình Tổng quan, có thể hộp thư đó đang lỗi kết nối.',
+                ],
+                [
+                  'Vì sao chiến dịch đang chạy mà không thấy email đi?',
+                  'Kiểm tra ba điều: thời điểm hiện tại có nằm trong khung giờ gửi theo múi giờ của khách không, các hộp thư đã chọn còn hạn mức trong ngày không, và hộp thư có đang bật không.',
+                ],
+                [
+                  'Có nên tăng giới hạn gửi lên cao hơn 30 email/ngày?',
+                  'Không nên với hộp thư vệ tinh. Gửi nhiều từ một hộp thư dễ bị đánh dấu thư rác và ảnh hưởng uy tín tên miền. Muốn gửi nhiều hơn thì thêm hộp thư.',
+                ],
+                [
+                  'Quên mật khẩu đăng nhập thì làm sao?',
+                  'Liên hệ Admin của hệ thống để được hỗ trợ cấp lại.',
+                ],
+              ].map(([q, a]) => (
+                <div key={q}>
+                  <dt className="font-semibold text-slate-900">{q}</dt>
+                  <dd className="mt-1 text-slate-600">{a}</dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
+
+          <div className="text-center text-xs text-slate-400">
+            <Link href="/" className="hover:text-slate-600 hover:underline">
+              Quay về Tổng quan
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
