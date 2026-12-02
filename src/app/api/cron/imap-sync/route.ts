@@ -21,6 +21,7 @@ export async function GET(req: NextRequest) {
   }
 
   let syncedCount = 0;
+  const accountErrors: { email: string; error: string }[] = [];
   try {
     const accounts = await query<{
       id: string;
