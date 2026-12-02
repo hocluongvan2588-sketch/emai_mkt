@@ -131,7 +131,6 @@ export default function CampaignsPage() {
     '{Chào|Xin chào} {{first_name}},\n\nTôi thấy {{Tên_Công_Ty}} đang nhập khẩu mã HS {{Mã_HS}}. Hiện Vexim có sẵn danh sách nhà máy Việt Nam đạt chuẩn FDA/FSC với giá FOB tối ưu.\n\nAnh/chị có muốn nhận báo giá mẫu tuần này không?'
   );
   const [delayDays2, setDelayDays2] = useState(3);
-  const [subject2, setSubject2] = useState('Re: {Nguồn cung|Nhà máy} {{product_category}}');
   const [body2, setBody2] = useState(
     '{Chào|Gửi} {{first_name}},\n\nTôi xin phép nhắc lại email trước về nguồn hàng mã HS {{Mã_HS}} cho {{Tên_Công_Ty}}.'
   );
@@ -189,7 +188,7 @@ export default function CampaignsPage() {
         lead_ids: Array.from(selectedLeadIds),
         steps: [
           { step_order: 1, delay_days: 0, subject_template: subject1, body_template: body1 },
-          { step_order: 2, delay_days: delayDays2, subject_template: subject2, body_template: body2 },
+          { step_order: 2, delay_days: delayDays2, subject_template: '', body_template: body2 },
         ],
       }),
     });
@@ -437,11 +436,10 @@ export default function CampaignsPage() {
                   />
                   <span className="text-xs text-slate-500">ngày sau Email 1</span>
                 </div>
-                <input
-                  value={subject2}
-                  onChange={(e) => setSubject2(e.target.value)}
-                  className="mb-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-                />
+                <div className="mb-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Tiêu đề: <b>Re: (tiêu đề email mở đầu)</b>. Email nhắc được gửi trả lời nối tiếp vào email
+                  đầu, từ cùng hộp thư, nên khách thấy chung một cuộc hội thoại.
+                </div>
                 <textarea
                   rows={2}
                   value={body2}
@@ -569,7 +567,7 @@ export default function CampaignsPage() {
                 <div className="rounded-xl bg-white p-3.5 shadow-xs">
                   <div className="text-xs text-slate-500">Số email trong chuỗi</div>
                   <div className="mt-1 text-lg font-bold text-slate-900">
-                    {subject2.trim() && body2.trim() ? 2 : 1} email / khách
+                    {body2.trim() ? 2 : 1} email / khách
                   </div>
                 </div>
                 <div className="rounded-xl bg-white p-3.5 shadow-xs">
