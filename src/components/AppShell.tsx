@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import Logo from '@/components/Logo';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
@@ -8,7 +9,6 @@ import {
   Send,
   Users,
   MailCheck,
-  Sparkles,
   Menu,
   X,
   LogOut,
@@ -93,9 +93,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Header */}
       <div className="fixed top-0 left-0 right-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <Sparkles className="h-4 w-4" />
-          </div>
+          <Logo className="h-8 w-8" />
           <span className="font-bold tracking-tight text-slate-900">Vexim Mail</span>
         </div>
         <div className="flex items-center gap-1">
@@ -127,9 +125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         <div className="flex h-16 items-center gap-3 border-b border-slate-100 px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <Logo className="h-9 w-9 shadow-sm" />
           <div>
             <div className="text-sm font-bold tracking-tight text-slate-900">
               Vexim Mail Engine

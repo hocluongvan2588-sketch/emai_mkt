@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Sparkles, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import Logo from '@/components/Logo';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -59,9 +60,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <Logo className="h-10 w-10" />
           <div>
             <h1 className="text-lg font-bold text-slate-900">Vexim Mail Engine</h1>
             <p className="text-xs text-slate-500">Hệ thống Email Marketing &amp; B2B Outreach</p>
