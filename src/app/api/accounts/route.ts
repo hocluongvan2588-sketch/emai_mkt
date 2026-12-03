@@ -7,6 +7,18 @@ import { todayLimitSql } from '@/lib/warmup';
 import { isUuid } from '@/lib/campaign-leads';
 import { IMAP_PORTS, SMTP_PORTS } from '@/lib/mail-test';
 
+/** Chữ ký dạng chữ: tối đa 8 dòng, mỗi dòng tối đa 120 ký tự. */
+function cleanSignature(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 8)
+    .join('\n');
+}
+
 export async function GET() {
   const session = await requireUser();
   if (session instanceof NextResponse) return session;
@@ -18,7 +30,7 @@ export async function GET() {
     const accounts = await query(
       `SELECT id, email, sender_name, provider, account_type, smtp_host, smtp_port,
               imap_host, imap_port, daily_limit, sent_today, warmup_enabled, warmup_started_at,
-              ${todayLimitSql('sa')} AS today_limit, health_score, status, last_error, created_at
+              ${todayLimitSql('sa')} AS today_limit, health_score, status, last_error, signature, created_at
        FROM public.sending_accounts sa
        ORDER BY created_at DESC`
     );
@@ -53,6 +65,7 @@ export async function POST(req: NextRequest) {
       imap_port,
       daily_limit,
       warmup_enabled,
+      signature,
     } = body;
 
     if (!email || !sender_name) {
@@ -86,10 +99,10 @@ export async function POST(req: NextRequest) {
     const encryptedPass = smtp_password ? encryptSecret(smtp_password) : null;
     const rows = await query(
       `INSERT INTO public.sending_accounts
-       (email, sender_name, provider, account_type, smtp_host, smtp_port, smtp_user, smtp_pass_encrypted, imap_host, imap_port, daily_limit, sent_today, warmup_enabled, warmup_started_at, health_score, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, now(), 100, 'active')
+       (email, sender_name, provider, account_type, smtp_host, smtp_port, smtp_user, smtp_pass_encrypted, imap_host, imap_port, daily_limit, sent_today, warmup_enabled, warmup_started_at, health_score, status, signature)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, now(), 100, 'active', $13)
        RETURNING id, email, sender_name, provider, account_type, daily_limit, sent_today, warmup_enabled,
-                 warmup_started_at, ${todayLimitSql('sending_accounts')} AS today_limit, health_score, status`,
+                 warmup_started_at, ${todayLimitSql('sending_accounts')} AS today_limit, health_score, status, signature`,
       [
         String(email).trim(),
         String(sender_name).trim(),
@@ -103,6 +116,7 @@ export async function POST(req: NextRequest) {
         imapPort,
         Math.min(5000, Math.max(1, Number(daily_limit) || 30)),
         warmup_enabled !== false,
+        cleanSignature(signature),
       ]
     );
 
@@ -128,7 +142,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
   }
   try {
-    const { id, status, warmup_enabled, restart_warmup } = await req.json();
+    const { id, status, warmup_enabled, restart_warmup, signature } = await req.json();
     if (!isUuid(id)) return NextResponse.json({ error: 'Dữ liệu không hợp lệ' }, { status: 400 });
     await ensureRuntimeSchema();
     const sets: string[] = [];
@@ -146,13 +160,17 @@ export async function PATCH(req: NextRequest) {
       params.push(warmup_enabled);
       sets.push(`warmup_enabled = $${params.length}`);
     }
+    if (typeof signature === 'string') {
+      params.push(cleanSignature(signature));
+      sets.push('signature = $' + params.length);
+    }
     if (restart_warmup === true) {
       sets.push('warmup_enabled = true', 'warmup_started_at = now()');
     }
     if (sets.length === 0) return NextResponse.json({ error: 'Không có gì để cập nhật' }, { status: 400 });
     const rows = await query(
       `UPDATE public.sending_accounts SET ${sets.join(', ')} WHERE id = $1
-       RETURNING id, status, last_error, warmup_enabled, warmup_started_at,
+       RETURNING id, status, last_error, warmup_enabled, warmup_started_at, signature,
                  ${todayLimitSql('sending_accounts')} AS today_limit`,
       params
     );

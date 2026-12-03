@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool } from '@/lib/db';
+import { ensureRuntimeSchema } from '@/lib/schema';
 import { requireUser } from '@/lib/auth';
 import { isUuid } from '@/lib/campaign-leads';
 import { createSmtpTransport, formatFrom, isAuthError, stripReplyPrefix, type SmtpAccount } from '@/lib/mailer';
@@ -15,6 +16,7 @@ export async function POST(req: NextRequest) {
   if (user instanceof NextResponse) return user;
   const pool = getPool();
   if (!pool) return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
+  await ensureRuntimeSchema();
 
   let threadId: unknown;
   let bodyText: unknown;
@@ -29,11 +31,11 @@ export async function POST(req: NextRequest) {
   if (text.length > 50_000) return NextResponse.json({ error: 'Nội dung quá dài' }, { status: 400 });
 
   const threadRes = await pool.query<
-    SmtpAccount & { thread_id: string; subject: string; lead_email: string; lead_status: string; account_id: string; account_status: string }
+    SmtpAccount & { signature: string | null; thread_id: string; subject: string; lead_email: string; lead_status: string; account_id: string; account_status: string }
   >(
     `SELECT t.id AS thread_id, t.subject, l.email AS lead_email, l.status AS lead_status,
             a.id AS account_id, a.status AS account_status, a.email, a.sender_name,
-            a.smtp_host, a.smtp_port, a.smtp_user, a.smtp_pass_encrypted
+            a.smtp_host, a.smtp_port, a.smtp_user, a.smtp_pass_encrypted, a.signature
      FROM public.email_threads t
      JOIN public.leads l ON l.id = t.lead_id
      LEFT JOIN public.sending_accounts a ON a.id = t.sending_account_id
@@ -66,13 +68,18 @@ export async function POST(req: NextRequest) {
     ...(inReplyTo ? [inReplyTo] : []),
   ].slice(-20);
 
+  // Gắn chữ ký của hộp thư, trừ khi người trả lời đã tự gõ chữ ký vào cuối thư
+  const signature = (thread.signature || '').trim();
+  const fullText =
+    signature && !text.endsWith(signature) ? `${text}\n\n${signature}` : text;
+
   let messageId: string | null = null;
   try {
     const info = await createSmtpTransport(thread).sendMail({
       from: formatFrom(thread),
       to: thread.lead_email,
       subject: `Re: ${stripReplyPrefix(thread.subject || '')}`,
-      text,
+      text: fullText,
       inReplyTo,
       references: references.length ? references : undefined,
     });
@@ -100,7 +107,7 @@ export async function POST(req: NextRequest) {
     `INSERT INTO public.email_messages (thread_id, message_id_header, direction, body_text, sent_at, status)
      VALUES ($1, $2, 'outbound', $3, now(), 'sent')
      RETURNING id, thread_id, direction, body_text, sent_at, status`,
-    [threadId, messageId, text]
+    [threadId, messageId, fullText]
   );
   await pool.query('UPDATE public.email_threads SET last_message_at = now(), is_read = true WHERE id = $1', [threadId]);
   await pool.query(

@@ -64,12 +64,13 @@ export function buildFooter(
     ? 'Nếu không muốn nhận thêm email từ chúng tôi, bấm vào đây để hủy nhận:'
     : 'If you would prefer not to receive further emails from us, unsubscribe here:';
   const text = ['', '--', address, `${line} ${unsubUrl}`].filter((l, i) => i < 2 || l).join('\n');
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // Phần chân dạng HTML, để bộ dựng email đặt vào khung riêng phía dưới thân thư
   const html =
-    `<br/><br/><div style="font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:8px;margin-top:16px">` +
-    (address ? `${esc(address)}<br/>` : '') +
+    (address ? `${esc(address)}<br>` : '') +
     `${vi ? 'Không muốn nhận thêm email?' : 'Prefer not to receive these emails?'} ` +
-    `<a href="${esc(unsubUrl)}" style="color:#64748b">${vi ? 'Hủy nhận' : 'Unsubscribe'}</a></div>`;
+    `<a href="${esc(unsubUrl)}" style="color:#64748b;">${vi ? 'Hủy nhận' : 'Unsubscribe'}</a>`;
   return { text, html };
 }
 

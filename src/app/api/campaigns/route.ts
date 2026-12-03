@@ -2,6 +2,8 @@ import { connection, NextRequest, NextResponse } from 'next/server';
 import { getPool, isDatabaseConfigured, query } from '@/lib/db';
 import { getSessionUser, requireUser } from '@/lib/auth';
 import { INSERT_CAMPAIGN_LEADS_SQL, isUuid, uuidList } from '@/lib/campaign-leads';
+import { ensureRuntimeSchema } from '@/lib/schema';
+import { DEFAULT_CTA_TEXT, normalizeCtaUrl } from '@/lib/click-tracking';
 
 
 export async function GET() {
@@ -12,17 +14,20 @@ export async function GET() {
     return NextResponse.json({ campaigns: [] });
   }
   try {
+    await ensureRuntimeSchema();
     const campaigns = await query(
       `SELECT c.*,
          COALESCE(s.leads_count, 0) AS leads_count,
          COALESCE(s.sent_count, 0) AS sent_count,
-         COALESCE(s.replied_count, 0) AS replied_count
+         COALESCE(s.replied_count, 0) AS replied_count,
+         COALESCE(s.clicked_count, 0) AS clicked_count
        FROM public.campaigns c
        LEFT JOIN (
          SELECT campaign_id,
            count(*)::int AS leads_count,
            (count(*) FILTER (WHERE current_step >= 1))::int AS sent_count,
-           (count(*) FILTER (WHERE stopped_reason = 'replied'))::int AS replied_count
+           (count(*) FILTER (WHERE stopped_reason = 'replied'))::int AS replied_count,
+           (count(*) FILTER (WHERE clicked_at IS NOT NULL))::int AS clicked_count
          FROM public.campaign_leads
          GROUP BY campaign_id
        ) s ON s.campaign_id = c.id
@@ -84,8 +89,25 @@ export async function POST(req: NextRequest) {
   const maxDelay = Math.max(minDelay, Number(body.max_delay_seconds) || 600);
   const targetType = body.target_type === 'supplier' ? 'supplier' : 'buyer';
 
+  // Kiểu email: chữ thường, hoặc chữ + nút bấm dẫn tới trang sàn
+  const withButton = body.email_format === 'button';
+  const ctaText = withButton
+    ? (typeof body.cta_text === 'string' && body.cta_text.trim()
+        ? body.cta_text.trim()
+        : DEFAULT_CTA_TEXT
+      ).slice(0, 80)
+    : null;
+  const ctaUrl = withButton ? normalizeCtaUrl(body.cta_url) : null;
+  if (withButton && !ctaUrl) {
+    return NextResponse.json(
+      { error: 'Địa chỉ trang sàn cho nút bấm không hợp lệ, ví dụ https://veximtrade.com' },
+      { status: 400 }
+    );
+  }
+
   const client = await pool.connect();
   try {
+    await ensureRuntimeSchema();
     await client.query('BEGIN');
 
     const accountCheck = await client.query<{ id: string }>(
@@ -99,8 +121,9 @@ export async function POST(req: NextRequest) {
 
     const campaignRes = await client.query<{ id: string }>(
       `INSERT INTO public.campaigns
-       (name, target_type, status, sending_account_ids, schedule_days, start_hour, end_hour, target_timezone, min_delay_seconds, max_delay_seconds)
-       VALUES ($1, $2, 'active', $3, '{1,2,3,4,5}', $4, $5, $6, $7, $8)
+       (name, target_type, status, sending_account_ids, schedule_days, start_hour, end_hour, target_timezone,
+        min_delay_seconds, max_delay_seconds, plain_text_only, cta_text, cta_url)
+       VALUES ($1, $2, 'active', $3, '{1,2,3,4,5}', $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
       [
         name.slice(0, 200),
@@ -115,6 +138,9 @@ export async function POST(req: NextRequest) {
             : 'America/New_York',
         minDelay,
         maxDelay,
+        !withButton,
+        ctaText,
+        ctaUrl,
       ]
     );
     const campaign = campaignRes.rows[0];
