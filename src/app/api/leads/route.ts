@@ -11,8 +11,10 @@ export async function GET(req: NextRequest) {
   if (!isDatabaseConfigured()) {
     return NextResponse.json({ leads: [] });
   }
+  const sp = req.nextUrl.searchParams;
+  if (sp.has('page')) return listPage(sp);
   try {
-    const requested = Number(req.nextUrl.searchParams.get('limit'));
+    const requested = Number(sp.get('limit'));
     const limit = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 20000) : 500;
     const leads = await query(
       'SELECT * FROM public.leads ORDER BY created_at DESC LIMIT $1',
@@ -21,6 +23,85 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ leads });
   } catch (err) {
     console.error('GET /api/leads error:', err);
+    return NextResponse.json({ error: 'Lỗi tải danh bạ khách hàng' }, { status: 500 });
+  }
+}
+
+const PAGE_SIZES = [25, 50, 100];
+const LEAD_STATUSES = [
+  'new',
+  'contacted',
+  'replied',
+  'interested',
+  'onboarded_b2b',
+  'bounced',
+  'unsubscribed',
+];
+
+/**
+ * Danh bạ theo trang: ?page=1&page_size=50&q=...&role=buyer|supplier&status=...
+ * Tìm kiếm và lọc chạy trên toàn bộ danh bạ trong database.
+ */
+async function listPage(sp: URLSearchParams) {
+  const size = Number(sp.get('page_size'));
+  const pageSize = PAGE_SIZES.includes(size) ? size : 50;
+  const page = Math.max(1, Math.floor(Number(sp.get('page')) || 1));
+  const q = (sp.get('q') || '').trim().slice(0, 200);
+  const role = sp.get('role');
+  const status = sp.get('status');
+
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const param = (v: unknown) => {
+    params.push(v);
+    return '$' + params.length;
+  };
+  if (role === 'buyer' || role === 'supplier') {
+    where.push('role_type::text = ' + param(role));
+  }
+  if (status && LEAD_STATUSES.includes(status)) {
+    where.push('status::text = ' + param(status));
+  }
+  if (q) {
+    // thoát ký tự đặc biệt của LIKE để tìm đúng chữ người dùng gõ
+    const p = param('%' + q.replace(/[\\%_]/g, (c) => '\\' + c) + '%');
+    const cols = [
+      'company_name',
+      'email',
+      'first_name',
+      'last_name',
+      'hs_code',
+      'product_category',
+      'customs_note',
+    ];
+    where.push('(' + cols.map((c) => c + ' ILIKE ' + p).join(' OR ') + ')');
+  }
+  const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+
+  try {
+    const [{ total }] = await query<{ total: number }>(
+      'SELECT count(*)::int AS total FROM public.leads ' + whereSql,
+      params
+    );
+    const [{ total_all }] = await query<{ total_all: number }>(
+      'SELECT count(*)::int AS total_all FROM public.leads'
+    );
+    const lastPage = Math.max(1, Math.ceil(total / pageSize));
+    const current = Math.min(page, lastPage);
+    const limitP = '$' + (params.length + 1);
+    const offsetP = '$' + (params.length + 2);
+    const leads = await query(
+      'SELECT * FROM public.leads ' +
+        whereSql +
+        ' ORDER BY created_at DESC, id LIMIT ' +
+        limitP +
+        ' OFFSET ' +
+        offsetP,
+      [...params, pageSize, (current - 1) * pageSize]
+    );
+    return NextResponse.json({ leads, total, total_all, page: current, page_size: pageSize });
+  } catch (err) {
+    console.error('GET /api/leads page error:', err);
     return NextResponse.json({ error: 'Lỗi tải danh bạ khách hàng' }, { status: 500 });
   }
 }
