@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MousePointerClick,
+  Trash2,
 } from 'lucide-react';
 import { Lead, LeadStatus } from '@/lib/types';
 import { AddLeadModal } from '@/components/leads/AddLeadModal';
@@ -75,6 +76,9 @@ export default function LeadsPage() {
   const [showImport, setShowImport] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // Gõ tìm kiếm: đợi ngừng gõ 300ms rồi mới tải, và quay về trang 1
   useEffect(() => {
@@ -118,11 +122,15 @@ export default function LeadsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey]);
 
-  const loadLeads = useCallback(() => setReloadKey((k) => k + 1), []);
+  const loadLeads = useCallback(() => {
+    setSelectedIds([]);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   const changePageSize = (size: number) => {
     setChosenPageSize(size);
     setPage(1);
+    setSelectedIds([]);
     try {
       localStorage.setItem(PAGE_SIZE_KEY, String(size));
     } catch {
@@ -137,6 +145,84 @@ export default function LeadsPage() {
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  const visibleIds = leads.map((l) => l.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => [...new Set([...prev, ...visibleIds])]);
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const deleteOne = async (lead: Lead) => {
+    if (
+      !confirm(
+        `Xóa khách hàng "${lead.email}" khỏi danh bạ?\nLưu ý: Khách hàng này cũng sẽ bị gỡ khỏi các chiến dịch và lịch sử email liên quan.`
+      )
+    ) {
+      return;
+    }
+    setDeletingId(lead.id);
+    try {
+      const res = await fetch('/api/leads?id=' + encodeURIComponent(lead.id), {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Không xóa được khách hàng');
+        return;
+      }
+      setSelectedIds((prev) => prev.filter((x) => x !== lead.id));
+      loadLeads();
+      showToast(`Đã xóa ${lead.email}`);
+    } catch {
+      showToast('Không kết nối được tới máy chủ');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const deleteSelected = async () => {
+    if (selectedIds.length === 0) return;
+    if (
+      !confirm(
+        `Xóa ${selectedIds.length} khách hàng đã chọn khỏi danh bạ?\nLưu ý: Các khách hàng này cũng sẽ bị gỡ khỏi chiến dịch và lịch sử email liên quan.`
+      )
+    ) {
+      return;
+    }
+    setBulkDeleting(true);
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: selectedIds }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || 'Không xóa được khách hàng đã chọn');
+        return;
+      }
+      const count = data.deletedCount || selectedIds.length;
+      setSelectedIds([]);
+      loadLeads();
+      showToast(`Đã xóa ${count} khách hàng`);
+    } catch {
+      showToast('Không kết nối được tới máy chủ');
+    } finally {
+      setBulkDeleting(false);
+    }
   };
 
   return (
@@ -226,24 +312,69 @@ export default function LeadsPage() {
 
       {/* Data Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+        {selectedIds.length > 0 && (
+          <div className="flex items-center justify-between border-b border-slate-100 bg-blue-50/70 px-5 py-2.5 text-xs">
+            <span className="font-semibold text-blue-900">
+              Đã chọn {selectedIds.length.toLocaleString('vi-VN')} khách hàng
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Bỏ chọn
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={deleteSelected}
+                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1 font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {bulkDeleting ? 'Đang xóa...' : `Xóa đã chọn (${selectedIds.length})`}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
               <tr>
-                <th className="px-5 py-3.5">Công ty &amp; Liên hệ</th>
+                <th className="w-10 py-3.5 pl-5 pr-2">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="Chọn tất cả khách hàng trên trang"
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                </th>
+                <th className="px-3 py-3.5">Công ty &amp; Liên hệ</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Vai trò</th>
                 <th className="px-4 py-3.5">Mã HS &amp; Ngành hàng</th>
                 <th className="px-4 py-3.5">Ghi chú hải quan / Năng lực</th>
-                <th className="px-5 py-3.5 whitespace-nowrap">Trạng thái</th>
+                <th className="px-4 py-3.5 whitespace-nowrap">Trạng thái</th>
+                <th className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {leads.map((lead) => {
                 const badge = STATUS_BADGE[lead.status] || STATUS_BADGE.new;
                 const isBuyer = lead.role_type === 'buyer';
+                const checked = selectedIds.includes(lead.id);
                 return (
-                  <tr key={lead.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-4">
+                  <tr key={lead.id} className={checked ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'}>
+                    <td className="py-4 pl-5 pr-2 align-middle">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSelectOne(lead.id)}
+                        aria-label={`Chọn ${lead.email}`}
+                        className="h-4 w-4 rounded border-slate-300"
+                      />
+                    </td>
+                    <td className="px-3 py-4">
                       <div className="flex items-center gap-2.5">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
                           <Building2 className="h-4 w-4" />
@@ -280,8 +411,13 @@ export default function LeadsPage() {
                     <td className="max-w-xs px-4 py-4 text-xs text-slate-600">
                       {lead.customs_note}
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="px-4 py-4">
                       <span
+                        title={
+                          lead.status === 'contacted'
+                            ? 'Đã gửi email trong chiến dịch và đang chờ khách phản hồi'
+                            : undefined
+                        }
                         className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${badge.className}`}
                       >
                         {badge.label}
@@ -295,6 +431,18 @@ export default function LeadsPage() {
                           Đã bấm link
                         </span>
                       )}
+                    </td>
+                    <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        disabled={deletingId === lead.id}
+                        onClick={() => deleteOne(lead)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        title={`Xóa ${lead.email}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {deletingId === lead.id ? 'Đang xóa...' : 'Xóa'}
+                      </button>
                     </td>
                   </tr>
                 );

@@ -12,6 +12,8 @@ import {
   RotateCcw,
   PenLine,
   NotebookText,
+  Send,
+  Trash2,
 } from 'lucide-react';
 import { EmailProvider, SendingAccount } from '@/lib/types';
 import { ProviderHelp } from '@/components/accounts/ProviderHelp';
@@ -28,15 +30,6 @@ export default function SendingAccountsPage() {
   const [accounts, setAccounts] = useState<SendingAccount[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/accounts')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data.accounts)) setAccounts(data.accounts);
-      })
-      .catch(console.error);
-  }, []);
 
   // Form state
   const [provider, setProvider] = useState<EmailProvider>('google');
@@ -61,6 +54,41 @@ export default function SendingAccountsPage() {
     smtp: { ok: boolean; error?: string };
     imap: { ok: boolean; error?: string };
   } | null>(null);
+  // Gửi test email ngay trong modal cấu hình
+  const [testToEmail, setTestToEmail] = useState('');
+  const [sendingModalTest, setSendingModalTest] = useState(false);
+  const [modalTestSendResult, setModalTestSendResult] = useState<{
+    ok: boolean;
+    message?: string;
+    error?: string;
+  } | null>(null);
+  // Gửi test email & xóa trên từng thẻ hộp thư đã lưu
+  const [testingCardId, setTestingCardId] = useState<string | null>(null);
+  const [cardTestTo, setCardTestTo] = useState('');
+  const [cardSendingId, setCardSendingId] = useState<string | null>(null);
+  const [cardTestResult, setCardTestResult] = useState<
+    Record<string, { ok: boolean; message?: string; error?: string }>
+  >({});
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/accounts')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+      })
+      .catch(console.error);
+
+    fetch('/api/auth/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user?.email) {
+          setTestToEmail((prev) => prev || data.user.email);
+          setCardTestTo((prev) => prev || data.user.email);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const isCustom = provider === 'smtp_custom';
 
@@ -103,6 +131,7 @@ export default function SendingAccountsPage() {
     setSignature('');
     setFormError(null);
     setTestResult(null);
+    setModalTestSendResult(null);
   };
 
   const handleTest = async () => {
@@ -126,6 +155,114 @@ export default function SendingAccountsPage() {
       setFormError('Không kết nối được tới máy chủ');
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleModalTestSend = async () => {
+    setFormError(null);
+    setModalTestSendResult(null);
+    if (!email || !smtpPassword) {
+      setFormError('Nhập email gửi và mật khẩu trước khi gửi test');
+      return;
+    }
+    const to = testToEmail.trim();
+    if (!to) {
+      setModalTestSendResult({ ok: false, error: 'Nhập email nhận test trước khi gửi' });
+      return;
+    }
+    setSendingModalTest(true);
+    try {
+      const res = await fetch('/api/accounts/test-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          sender_name: senderName,
+          smtp_password: cleanPassword(),
+          signature,
+          to_email: to,
+          ...serverConfig(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setModalTestSendResult({ ok: false, error: data.error || 'Không gửi được email test' });
+      } else {
+        setModalTestSendResult({ ok: true, message: `Đã gửi email test tới ${to}` });
+      }
+    } catch {
+      setModalTestSendResult({ ok: false, error: 'Không kết nối được tới máy chủ' });
+    } finally {
+      setSendingModalTest(false);
+    }
+  };
+
+  const handleCardTestSend = async (acc: SendingAccount) => {
+    const to = cardTestTo.trim();
+    if (!to) {
+      setCardTestResult((prev) => ({
+        ...prev,
+        [acc.id]: { ok: false, error: 'Nhập email nhận test trước khi gửi' },
+      }));
+      return;
+    }
+    setCardSendingId(acc.id);
+    setCardTestResult((prev) => {
+      const next = { ...prev };
+      delete next[acc.id];
+      return next;
+    });
+    try {
+      const res = await fetch('/api/accounts/test-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account_id: acc.id, to_email: to }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setCardTestResult((prev) => ({
+          ...prev,
+          [acc.id]: { ok: false, error: data.error || 'Không gửi được email test' },
+        }));
+      } else {
+        setCardTestResult((prev) => ({
+          ...prev,
+          [acc.id]: { ok: true, message: `Đã gửi email test tới ${to}` },
+        }));
+      }
+    } catch {
+      setCardTestResult((prev) => ({
+        ...prev,
+        [acc.id]: { ok: false, error: 'Không kết nối được tới máy chủ' },
+      }));
+    } finally {
+      setCardSendingId(null);
+    }
+  };
+
+  const deleteAccount = async (acc: SendingAccount) => {
+    if (
+      !confirm(
+        `Xóa hộp thư "${acc.email}"?\nLưu ý: Hộp thư sẽ bị gỡ khỏi các chiến dịch và lịch sử hội thoại liên quan cũng bị xóa.`
+      )
+    ) {
+      return;
+    }
+    setDeletingId(acc.id);
+    try {
+      const res = await fetch('/api/accounts?id=' + encodeURIComponent(acc.id), {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setAccounts((prev) => prev.filter((item) => item.id !== acc.id));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Không xóa được hộp thư');
+      }
+    } catch {
+      alert('Không kết nối được tới máy chủ');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -373,10 +510,65 @@ export default function SendingAccountsPage() {
                     </div>
                   )}
                 </div>
+                {/* Gửi test email trên hộp thư đã lưu */}
+                {testingCardId === acc.id && (
+                  <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3 text-xs">
+                    <div className="mb-1.5 font-semibold text-slate-700">
+                      Gửi 1 email kiểm tra từ {acc.email}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="email"
+                        value={cardTestTo}
+                        onChange={(e) => setCardTestTo(e.target.value)}
+                        placeholder="Nhập email nhận test..."
+                        className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={cardSendingId === acc.id}
+                        onClick={() => handleCardTestSend(acc)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                      >
+                        {cardSendingId === acc.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5" />
+                        )}
+                        Gửi
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTestingCardId(null)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Đóng
+                      </button>
+                    </div>
+                    {cardTestResult[acc.id] && (
+                      <div
+                        className={`mt-2 flex items-start gap-1.5 ${
+                          cardTestResult[acc.id].ok ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {cardTestResult[acc.id].ok ? (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {cardTestResult[acc.id].ok
+                            ? cardTestResult[acc.id].message
+                            : cardTestResult[acc.id].error}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-                <div className="flex items-center gap-1.5">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+                <div className="flex items-center gap-2">
                   {isError ? (
                     <span className="inline-flex items-center gap-1 font-semibold text-rose-600">
                       <AlertCircle className="h-3.5 w-3.5" />
@@ -388,10 +580,32 @@ export default function SendingAccountsPage() {
                       Điểm sức khỏe: {acc.health_score}/100
                     </span>
                   )}
+                  <span className="text-slate-300">·</span>
+                  <span className="text-slate-400">
+                    {acc.account_type === 'transactional_main' ? 'Transactional' : 'Vệ tinh Outreach'}
+                  </span>
                 </div>
-                <span className="text-slate-400">
-                  {acc.account_type === 'transactional_main' ? 'Transactional' : 'Vệ tinh Outreach'}
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTestingCardId((cur) => (cur === acc.id ? null : acc.id))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Send className="h-3 w-3" />
+                    Gửi test email
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingId === acc.id}
+                    onClick={() => deleteAccount(acc)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {deletingId === acc.id ? 'Đang xóa...' : 'Xóa'}
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -639,6 +853,52 @@ export default function SendingAccountsPage() {
                   ))}
                 </div>
               )}
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                <label className="block font-semibold text-slate-700">
+                  Gửi test email trước khi lưu (không lưu vào danh bạ)
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="email"
+                    value={testToEmail}
+                    onChange={(e) => setTestToEmail(e.target.value)}
+                    placeholder="Nhập email nhận thử (vd: ban@gmail.com)"
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleModalTestSend}
+                    disabled={sendingModalTest}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+                  >
+                    {sendingModalTest ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    Gửi test email
+                  </button>
+                </div>
+                {modalTestSendResult && (
+                  <div
+                    className={`mt-2 flex items-start gap-1.5 ${
+                      modalTestSendResult.ok ? 'text-emerald-700' : 'text-rose-700'
+                    }`}
+                  >
+                    {modalTestSendResult.ok ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {modalTestSendResult.ok
+                        ? modalTestSendResult.message
+                        : modalTestSendResult.error}
+                    </span>
+                  </div>
+                )}
+              </div>
 
               <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-100 bg-white pt-3 pb-1">
                 <button

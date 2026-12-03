@@ -53,6 +53,63 @@ export async function checkSmtp(cfg: MailboxConfig): Promise<CheckResult> {
   }
 }
 
+export interface TestSendInput extends MailboxConfig {
+  from_email: string;
+  sender_name?: string | null;
+  to_email: string;
+  signature?: string | null;
+}
+
+export interface TestSendResult {
+  ok: boolean;
+  messageId?: string;
+  error?: string;
+}
+
+export async function sendTestMail(cfg: TestSendInput): Promise<TestSendResult> {
+  const cleanName = (cfg.sender_name || '').replace(/["\\\r\n]/g, '').trim();
+  const from = cleanName ? `"${cleanName}" <${cfg.from_email}>` : cfg.from_email;
+  const sig = (cfg.signature || '').trim();
+  const nowStr = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+  const lines = [
+    'Đây là email kiểm tra cấu hình gửi thư từ hệ thống Vexim Mail Engine.',
+    '',
+    `Hộp thư gửi: ${cfg.from_email}`,
+    `Máy chủ SMTP: ${cfg.smtp_host}:${cfg.smtp_port}`,
+    `Thời gian gửi: ${nowStr} (GMT+7)`,
+    '',
+    'Nếu bạn nhận được thư này, kết nối SMTP đã hoạt động bình thường.',
+  ];
+  if (sig) {
+    lines.push('', '--', sig);
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: cfg.smtp_host,
+    port: cfg.smtp_port,
+    secure: cfg.smtp_port === 465,
+    auth: { user: cfg.user, pass: cfg.password },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+  });
+
+  try {
+    const info = await transporter.sendMail({
+      from,
+      to: cfg.to_email,
+      subject: `[Vexim Mail Test] Kiểm tra gửi từ ${cfg.from_email}`,
+      text: lines.join('\n'),
+    });
+    return { ok: true, messageId: info.messageId || undefined };
+  } catch (err) {
+    return { ok: false, error: explainMailError(err) };
+  } finally {
+    transporter.close();
+  }
+}
+
 export async function checkImap(cfg: MailboxConfig): Promise<CheckResult> {
   if (!cfg.imap_host) return { ok: false, error: 'Chưa nhập máy chủ nhận thư (IMAP)' };
   const port = cfg.imap_port || 993;
