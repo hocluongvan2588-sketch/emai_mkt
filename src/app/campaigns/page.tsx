@@ -9,7 +9,7 @@ import {
   Mail,
   Clock,
   CheckCircle2,
-  Sparkles,
+  ClipboardCheck,
   Eye,
   ChevronRight,
   ChevronLeft,
@@ -554,7 +554,7 @@ export default function CampaignsPage() {
           {wizardStep === 4 && (
             <div className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-5">
               <div className="flex items-center gap-2 text-base font-bold text-emerald-900">
-                <Sparkles className="h-5 w-5 text-emerald-600" />
+                <ClipboardCheck className="h-5 w-5 text-emerald-600" />
                 Tóm tắt cấu hình an toàn trước khi chạy
               </div>
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">

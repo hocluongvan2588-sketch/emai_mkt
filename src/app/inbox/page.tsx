@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Send,
-  Sparkles,
+  UserPlus,
   Building2,
   Package,
   Globe,
@@ -382,7 +382,7 @@ export default function MasterInboxPage() {
                   {generatingInvite ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Sparkles className="h-4 w-4" />
+                    <UserPlus className="h-4 w-4" />
                   )}
                   Tạo tài khoản &amp; Gửi link mời Sàn B2B
                 </button>
