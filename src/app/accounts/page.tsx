@@ -42,6 +42,74 @@ export default function SendingAccountsPage() {
   const [smtpPassword, setSmtpPassword] = useState('');
   const [dailyLimit, setDailyLimit] = useState(30);
   const [warmupOn, setWarmupOn] = useState(true);
+  const [smtpHost, setSmtpHost] = useState('');
+  const [smtpPort, setSmtpPort] = useState(465);
+  const [imapHost, setImapHost] = useState('');
+  const [imapPort, setImapPort] = useState(993);
+  const [loginUser, setLoginUser] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    smtp: { ok: boolean; error?: string };
+    imap: { ok: boolean; error?: string };
+  } | null>(null);
+
+  const isCustom = provider === 'smtp_custom';
+
+  /** Máy chủ và cổng thực tế sẽ lưu: nhà cung cấp có sẵn dùng cấu hình mặc định, SMTP riêng dùng ô nhập. */
+  const serverConfig = () => {
+    const preset: Record<Exclude<EmailProvider, 'smtp_custom'>, { smtp: string; imap: string }> = {
+      google: { smtp: 'smtp.gmail.com', imap: 'imap.gmail.com' },
+      microsoft: { smtp: 'smtp.office365.com', imap: 'outlook.office365.com' },
+      resend_ses: { smtp: 'smtp.resend.com', imap: '' },
+    };
+    if (isCustom) {
+      return {
+        smtp_host: smtpHost.trim(),
+        smtp_port: smtpPort,
+        imap_host: imapHost.trim(),
+        imap_port: imapPort,
+        smtp_user: loginUser.trim() || email.trim(),
+      };
+    }
+    const p = preset[provider as Exclude<EmailProvider, 'smtp_custom'>];
+    return { smtp_host: p.smtp, smtp_port: 587, imap_host: p.imap, imap_port: 993, smtp_user: email.trim() };
+  };
+
+  const resetForm = () => {
+    setEmail('');
+    setSenderName('');
+    setSmtpPassword('');
+    setSmtpHost('');
+    setImapHost('');
+    setLoginUser('');
+    setFormError(null);
+    setTestResult(null);
+  };
+
+  const handleTest = async () => {
+    setFormError(null);
+    setTestResult(null);
+    if (!email || !smtpPassword) {
+      setFormError('Nhập email và mật khẩu trước khi kiểm tra');
+      return;
+    }
+    setTesting(true);
+    try {
+      const res = await fetch('/api/accounts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, smtp_password: smtpPassword, ...serverConfig() }),
+      });
+      const data = await res.json();
+      if (!res.ok) setFormError(data.error || 'Không kiểm tra được');
+      else setTestResult(data);
+    } catch {
+      setFormError('Không kết nối được tới máy chủ');
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const toggleStatus = async (id: string) => {
     const target = accounts.find((a) => a.id === id);
@@ -75,15 +143,9 @@ export default function SendingAccountsPage() {
   const handleAddAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !senderName) return;
+    setFormError(null);
     setSaving(true);
     try {
-      const presetHosts: Record<EmailProvider, { smtp: string; imap: string }> = {
-        google: { smtp: 'smtp.gmail.com', imap: 'imap.gmail.com' },
-        microsoft: { smtp: 'smtp.office365.com', imap: 'outlook.office365.com' },
-        smtp_custom: { smtp: 'mail.domain.com', imap: 'mail.domain.com' },
-        resend_ses: { smtp: 'smtp.resend.com', imap: '' },
-      };
-
       const res = await fetch('/api/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -92,24 +154,22 @@ export default function SendingAccountsPage() {
           sender_name: senderName,
           provider,
           account_type: provider === 'resend_ses' ? 'transactional_main' : 'outreach_satellite',
-          smtp_host: presetHosts[provider].smtp,
-          smtp_port: 587,
-          smtp_user: email,
+          ...serverConfig(),
           smtp_password: smtpPassword,
-          imap_host: presetHosts[provider].imap,
-          imap_port: 993,
           daily_limit: dailyLimit,
           warmup_enabled: warmupOn,
         }),
       });
       const data = await res.json();
-      if (data.account) {
-        setAccounts((prev) => [data.account, ...prev]);
-        setShowModal(false);
-        setEmail('');
-        setSenderName('');
-        setSmtpPassword('');
+      if (!res.ok || !data.account) {
+        setFormError(data.error || 'Không lưu được hộp thư');
+        return;
       }
+      setAccounts((prev) => [data.account, ...prev]);
+      setShowModal(false);
+      resetForm();
+    } catch {
+      setFormError('Không kết nối được tới máy chủ');
     } finally {
       setSaving(false);
     }
@@ -268,14 +328,22 @@ export default function SendingAccountsPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-base font-bold text-slate-900">Thêm hộp thư gửi mới</h2>
               <button
-                onClick={() => setShowModal(false)}
+                onClick={() => {
+                  setShowModal(false);
+                  resetForm();
+                }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleAddAccount} className="mt-4 space-y-4">
+            <form onSubmit={handleAddAccount} className="mt-4 max-h-[80vh] space-y-4 overflow-y-auto pr-1">
+              {formError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                  {formError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-semibold text-slate-700">
                   Nhà cung cấp (Cấu hình nhanh)
@@ -292,7 +360,10 @@ export default function SendingAccountsPage() {
                     <button
                       key={val}
                       type="button"
-                      onClick={() => setProvider(val)}
+                      onClick={() => {
+                        setProvider(val);
+                        setTestResult(null);
+                      }}
                       className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
                         provider === val
                           ? 'border-blue-600 bg-blue-50 text-blue-700'
@@ -333,10 +404,75 @@ export default function SendingAccountsPage() {
                 />
               </div>
 
+              {isCustom && (
+                <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+                  <p className="text-[11px] text-slate-500">
+                    Lấy thông tin máy chủ trong email bàn giao hoặc trang quản trị của nhà cung cấp email (Tenten, Mắt Bão,
+                    PA Việt Nam, Zoho...).
+                  </p>
+                  <div className="grid grid-cols-[1fr_6.5rem] gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Máy chủ gửi (SMTP)</label>
+                      <input
+                        required
+                        value={smtpHost}
+                        onChange={(e) => setSmtpHost(e.target.value)}
+                        placeholder="vd: mail.tenmien.com"
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Cổng</label>
+                      <select
+                        value={smtpPort}
+                        onChange={(e) => setSmtpPort(Number(e.target.value))}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value={465}>465 (SSL)</option>
+                        <option value={587}>587 (TLS)</option>
+                        <option value={25}>25</option>
+                        <option value={2525}>2525</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-[1fr_6.5rem] gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Máy chủ nhận (IMAP)</label>
+                      <input
+                        value={imapHost}
+                        onChange={(e) => setImapHost(e.target.value)}
+                        placeholder="vd: mail.tenmien.com"
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700">Cổng</label>
+                      <select
+                        value={imapPort}
+                        onChange={(e) => setImapPort(Number(e.target.value))}
+                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                      >
+                        <option value={993}>993 (SSL)</option>
+                        <option value={143}>143</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Tên đăng nhập</label>
+                    <input
+                      value={loginUser}
+                      onChange={(e) => setLoginUser(e.target.value)}
+                      placeholder="Để trống nếu giống địa chỉ email"
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    App Password / SMTP Pass
+                    {isCustom ? 'Mật khẩu hộp thư' : 'App Password / SMTP Pass'}
                   </label>
                   <input
                     type="password"
@@ -377,10 +513,44 @@ export default function SendingAccountsPage() {
                 </span>
               </label>
 
-              <div className="flex justify-end gap-2 pt-2">
+              {testResult && (
+                <div className="space-y-1.5 rounded-xl border border-slate-200 p-3 text-xs">
+                  {(
+                    [
+                      ['Gửi thư (SMTP)', testResult.smtp],
+                      ['Nhận thư trả lời (IMAP)', testResult.imap],
+                    ] as const
+                  ).map(([label, r]) => (
+                    <div key={label} className="flex items-start gap-2">
+                      {r.ok ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      ) : (
+                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                      )}
+                      <span className={r.ok ? 'text-emerald-700' : 'text-rose-700'}>
+                        <b>{label}:</b> {r.ok ? 'kết nối được' : r.error}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="sticky bottom-0 flex justify-end gap-2 border-t border-slate-100 bg-white pt-3 pb-1">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={handleTest}
+                  disabled={testing}
+                  className="mr-auto inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {testing && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Kiểm tra kết nối
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowModal(false);
+                    resetForm();
+                  }}
                   className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600"
                 >
                   Hủy
