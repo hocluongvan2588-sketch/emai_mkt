@@ -1,6 +1,8 @@
 import { connection, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
+import { ensureRuntimeSchema } from '@/lib/schema';
+import { todayLimitSql } from '@/lib/warmup';
 
 export async function GET() {
   const session = await requireUser();
@@ -17,6 +19,7 @@ export async function GET() {
   }
 
   try {
+    await ensureRuntimeSchema();
     const [sentRows, repliedRows, interestedRows, onboardedRows, alertAccounts] =
       await Promise.all([
         query<{ count: string }>(
@@ -32,10 +35,12 @@ export async function GET() {
           "SELECT count(*)::text AS count FROM public.leads WHERE status = 'onboarded_b2b'"
         ),
         query(
-          `SELECT id, email, sender_name, status, sent_today, daily_limit, last_error
-           FROM public.sending_accounts
+          // daily_limit trả về là hạn mức hôm nay (đã tính giai đoạn làm nóng)
+          `SELECT id, email, sender_name, status, sent_today, ${todayLimitSql('sa')} AS daily_limit, last_error
+           FROM public.sending_accounts sa
            WHERE status = 'error'
-              OR (account_type = 'outreach_satellite' AND daily_limit > 0 AND sent_today::float / daily_limit >= 0.85)
+              OR (account_type = 'outreach_satellite' AND ${todayLimitSql('sa')} > 0
+                  AND sent_today::float / ${todayLimitSql('sa')} >= 0.85)
            ORDER BY updated_at DESC`
         ),
       ]);

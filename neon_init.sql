@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS public.sending_accounts (
   daily_limit integer NOT NULL DEFAULT 30,
   sent_today integer NOT NULL DEFAULT 0,
   warmup_enabled boolean NOT NULL DEFAULT true,
+  warmup_started_at timestamptz DEFAULT now(),
   health_score integer NOT NULL DEFAULT 100 CHECK (health_score >= 0 AND health_score <= 100),
   status account_status NOT NULL DEFAULT 'active',
   last_error text,
@@ -170,6 +171,9 @@ CREATE TABLE IF NOT EXISTS public.b2b_invites (
   used_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Database tạo từ bản cũ chưa có cột này
+ALTER TABLE public.sending_accounts ADD COLUMN IF NOT EXISTS warmup_started_at timestamptz DEFAULT now();
 
 -- 3. INDEXES
 CREATE INDEX IF NOT EXISTS idx_leads_status ON public.leads(status);

@@ -571,7 +571,8 @@ export default function GuidePage() {
           <Section id="hop-thu-gui" title="7. Hộp thư gửi (Admin)">
             <p>
               Chỉ tài khoản Admin thấy mục này. Đây là danh sách các hộp thư dùng để gửi email. Mỗi
-              thẻ cho biết số email đã gửi hôm nay so với hạn mức, điểm sức khỏe và loại hộp thư.
+              thẻ cho biết số email đã gửi hôm nay so với hạn mức hôm nay, trạng thái làm nóng, điểm
+              sức khỏe và loại hộp thư.
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>Thanh tiến độ chuyển màu cam khi đã dùng từ 85% hạn mức, màu đỏ khi lỗi.</li>
@@ -580,6 +581,10 @@ export default function GuidePage() {
                 không được dùng để gửi.
               </li>
               <li>Số đã gửi trong ngày tự đặt lại về 0 vào đầu mỗi ngày.</li>
+              <li>
+                Công tắc của hộp thư đang báo lỗi: bật lại sau khi đã sửa mật khẩu để hệ thống thử gửi
+                lại.
+              </li>
             </ul>
             <Screenshot
               src="/huong-dan/12-hop-thu-gui.png"
@@ -606,6 +611,33 @@ export default function GuidePage() {
               alt="Form thêm hộp thư mới"
               caption="Hình 19. Form thêm hộp thư mới"
             />
+            <p className="font-semibold text-slate-900">Làm nóng hộp thư mới</p>
+            <p>
+              Hộp thư mới gửi ngay 30 email một ngày rất dễ bị Gmail và Outlook xếp vào thư rác. Vì
+              vậy hộp thư mới được làm nóng: ngày đầu chỉ gửi 5 email, mỗi ngày sau tăng thêm 2, sau
+              khoảng hai tuần mới đạt giới hạn đã đặt. Hệ thống tự áp dụng hạn mức này, không cần
+              thao tác gì thêm.
+            </p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                Dòng chữ màu cam trên thẻ hộp thư cho biết đang ở ngày thứ mấy, hôm nay gửi tối đa
+                bao nhiêu và còn bao nhiêu ngày nữa đạt đủ hạn mức.
+              </li>
+              <li>
+                Bỏ chọn <b>Làm nóng</b> với hộp thư đã gửi đều đặn từ lâu, để dùng ngay đủ hạn mức.
+              </li>
+              <li>
+                Bấm <b>Làm lại từ đầu</b> khi hộp thư từng bị xếp vào thư rác hoặc bị khóa và vừa
+                được mở lại. Hạn mức quay về 5 email/ngày rồi tăng dần như hộp thư mới.
+              </li>
+              <li>
+                Khi thêm hộp thư, ô <b>Làm nóng hộp thư mới</b> được chọn sẵn.
+              </li>
+            </ul>
+            <Note>
+              Làm nóng chỉ giới hạn email chiến dịch. Thư trả lời gửi từ Hộp thư tập trung vẫn đi
+              ngay, nhưng được tính vào số đã gửi trong ngày.
+            </Note>
             <Note>
               Với Gmail và Outlook, không dùng mật khẩu đăng nhập thông thường. Cần bật xác minh hai
               bước cho hộp thư rồi tạo App Password trong phần cài đặt bảo mật của tài khoản đó.
@@ -689,7 +721,7 @@ export default function GuidePage() {
                 ],
                 [
                   'Vì sao chiến dịch đang chạy mà không thấy email đi?',
-                  'Kiểm tra các điều sau: thời điểm hiện tại có nằm trong khung giờ gửi theo múi giờ của khách không (chỉ gửi thứ Hai đến thứ Sáu), các hộp thư đã chọn còn hạn mức trong ngày không, hộp thư có đang bật không, và chiến dịch đã có khách hàng chưa. Mỗi hộp thư cũng phải nghỉ đủ khoảng nghỉ ngẫu nhiên giữa hai email, nên email đi rải rác chứ không đi cùng lúc.',
+                  'Kiểm tra các điều sau: thời điểm hiện tại có nằm trong khung giờ gửi theo múi giờ của khách không (chỉ gửi thứ Hai đến thứ Sáu), các hộp thư đã chọn còn hạn mức trong ngày không (hộp thư mới đang làm nóng chỉ gửi được vài email mỗi ngày), hộp thư có đang bật không, và chiến dịch đã có khách hàng chưa. Mỗi hộp thư cũng phải nghỉ đủ khoảng nghỉ ngẫu nhiên giữa hai email, nên email đi rải rác chứ không đi cùng lúc.',
                 ],
                 [
                   'Có nên tăng giới hạn gửi lên cao hơn 30 email/ngày?',

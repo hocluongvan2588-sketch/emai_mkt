@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
+import { ensureRuntimeSchema } from '@/lib/schema';
+import { todayLimitSql } from '@/lib/warmup';
 import { parseTemplate } from '@/lib/spintax';
 import {
   createSmtpTransport,
@@ -91,6 +93,7 @@ export async function GET(req: NextRequest) {
   const errors: { account: string; lead: string; error: string }[] = [];
 
   try {
+    await ensureRuntimeSchema();
     const campaigns = await query<{
       id: string;
       sending_account_ids: string[];
@@ -124,7 +127,8 @@ export async function GET(req: NextRequest) {
                    JOIN public.email_threads t ON t.id = m.thread_id
                   WHERE t.sending_account_id = sa.id AND m.direction = 'outbound') AS last_sent_at
          FROM public.sending_accounts sa
-         WHERE sa.id = ANY($1::uuid[]) AND sa.status = 'active' AND sa.sent_today < sa.daily_limit
+         -- Hộp thư đang làm nóng chỉ được gửi tới hạn mức của ngày hôm nay
+         WHERE sa.id = ANY($1::uuid[]) AND sa.status = 'active' AND sa.sent_today < ${todayLimitSql('sa')}
            AND sa.smtp_host IS NOT NULL AND sa.smtp_pass_encrypted IS NOT NULL
          ORDER BY sa.sent_today ASC`,
         [campaign.sending_account_ids || []]
