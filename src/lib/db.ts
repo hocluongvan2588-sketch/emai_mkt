@@ -2,6 +2,42 @@ import { Pool, QueryResultRow } from 'pg';
 
 const globalForPg = globalThis as unknown as { pgPool?: Pool };
 
+function normalizeDatabaseUrl(rawUrl: string): {
+  connectionString: string;
+  hasExplicitSslConfig: boolean;
+} {
+  try {
+    const parsed = new URL(rawUrl);
+    const sslMode = parsed.searchParams.get('sslmode');
+    const useLibpqCompat = parsed.searchParams.get('uselibpqcompat') === 'true';
+
+    if (
+      !useLibpqCompat &&
+      (sslMode === 'prefer' || sslMode === 'require' || sslMode === 'verify-ca')
+    ) {
+      parsed.searchParams.set('sslmode', 'verify-full');
+    }
+
+    const hasExplicitSslConfig = Boolean(
+      parsed.searchParams.get('sslmode') ||
+        parsed.searchParams.has('ssl') ||
+        parsed.searchParams.has('sslcert') ||
+        parsed.searchParams.has('sslkey') ||
+        parsed.searchParams.has('sslrootcert')
+    );
+
+    return {
+      connectionString: parsed.toString(),
+      hasExplicitSslConfig,
+    };
+  } catch {
+    return {
+      connectionString: rawUrl,
+      hasExplicitSslConfig: false,
+    };
+  }
+}
+
 export function isDatabaseConfigured(): boolean {
   return Boolean(process.env.DATABASE_URL);
 }
@@ -10,9 +46,13 @@ export function getPool(): Pool | null {
   if (!process.env.DATABASE_URL) return null;
 
   if (!globalForPg.pgPool) {
+    const { connectionString, hasExplicitSslConfig } = normalizeDatabaseUrl(
+      process.env.DATABASE_URL
+    );
+
     globalForPg.pgPool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
+      connectionString,
+      ...(hasExplicitSslConfig ? {} : { ssl: { rejectUnauthorized: false } }),
       max: 10,
     });
   }
