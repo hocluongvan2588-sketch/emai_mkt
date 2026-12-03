@@ -614,8 +614,57 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/13-them-hop-thu.png"
               alt="Form thêm hộp thư mới"
-              caption="Hình 19. Form thêm hộp thư mới"
+              caption="Hình 19. Form thêm hộp thư mới, khung xanh tóm tắt các bước cấu hình cho nhà cung cấp đang chọn"
+              w={2880}
+              h={2500}
             />
+            <p className="font-semibold text-slate-900">Hộp thư Google Workspace hoặc Gmail</p>
+            <Steps
+              items={[
+                <>
+                  Bật xác minh 2 bước cho tài khoản Google của hộp thư (
+                  <a
+                    href="https://support.google.com/accounts/answer/185839"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-700 underline"
+                  >
+                    hướng dẫn của Google
+                  </a>
+                  ).
+                </>,
+                <>
+                  Tạo App Password (
+                  <a
+                    href="https://support.google.com/accounts/answer/185833"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-700 underline"
+                  >
+                    hướng dẫn của Google
+                  </a>
+                  ). Google hiện mật khẩu 16 ký tự chia 4 nhóm, dán nguyên vào ô App Password, hệ thống tự
+                  bỏ dấu cách.
+                </>,
+                <>
+                  Trong form thêm hộp thư chọn <b>Google Workspace</b>, nhập địa chỉ email, tên hiển thị
+                  và App Password. Máy chủ và cổng hệ thống tự điền.
+                </>,
+                <>
+                  Bấm <b>Kiểm tra kết nối</b>, cả hai dòng báo kết nối được thì bấm <b>Lưu hộp thư</b>.
+                </>,
+              ]}
+            />
+            <Note>
+              Với Google Workspace, nếu tài khoản không có mục App Password, Admin của Workspace cần cho
+              phép trong trang quản trị. Bản ghi MX của tên miền phải trỏ về Google thì thư khách trả lời
+              mới về hộp thư này.
+            </Note>
+            <p>
+              Trong form thêm hộp thư, khung màu xanh dưới các nút nhà cung cấp tóm tắt các bước cần làm
+              cho từng nhà cung cấp, kèm đường dẫn tới hướng dẫn chính thức.
+            </p>
+
             <p className="font-semibold text-slate-900">
               Email đặt ở nhà cung cấp khác (Tenten, Mắt Bão, PA Việt Nam, Zoho...)
             </p>
