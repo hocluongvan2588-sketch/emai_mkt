@@ -33,6 +33,9 @@ export interface SendingAccount {
   daily_limit: number;
   sent_today: number;
   warmup_enabled: boolean;
+  warmup_started_at?: string | null;
+  /** Hạn mức áp dụng hôm nay (đã tính giai đoạn làm nóng). */
+  today_limit?: number;
   health_score: number;
   status: AccountStatus;
   last_error?: string | null;

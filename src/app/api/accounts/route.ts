@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
 import { encryptSecret } from '@/lib/crypto';
 import { getSessionUser, requireUser } from '@/lib/auth';
+import { ensureRuntimeSchema } from '@/lib/schema';
+import { todayLimitSql } from '@/lib/warmup';
+import { isUuid } from '@/lib/campaign-leads';
 
 export async function GET() {
   const session = await requireUser();
@@ -10,11 +13,12 @@ export async function GET() {
     return NextResponse.json({ accounts: [] });
   }
   try {
+    await ensureRuntimeSchema();
     const accounts = await query(
       `SELECT id, email, sender_name, provider, account_type, smtp_host, smtp_port,
-              imap_host, imap_port, daily_limit, sent_today, warmup_enabled, health_score,
-              status, last_error, created_at
-       FROM public.sending_accounts
+              imap_host, imap_port, daily_limit, sent_today, warmup_enabled, warmup_started_at,
+              ${todayLimitSql('sa')} AS today_limit, health_score, status, last_error, created_at
+       FROM public.sending_accounts sa
        ORDER BY created_at DESC`
     );
     return NextResponse.json({ accounts });
@@ -47,6 +51,7 @@ export async function POST(req: NextRequest) {
       imap_host,
       imap_port,
       daily_limit,
+      warmup_enabled,
     } = body;
 
     if (!email || !sender_name) {
@@ -60,12 +65,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
     }
 
+    await ensureRuntimeSchema();
     const encryptedPass = smtp_password ? encryptSecret(smtp_password) : null;
     const rows = await query(
       `INSERT INTO public.sending_accounts
-       (email, sender_name, provider, account_type, smtp_host, smtp_port, smtp_user, smtp_pass_encrypted, imap_host, imap_port, daily_limit, sent_today, warmup_enabled, health_score, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, true, 100, 'active')
-       RETURNING id, email, sender_name, provider, account_type, daily_limit, sent_today, warmup_enabled, health_score, status`,
+       (email, sender_name, provider, account_type, smtp_host, smtp_port, smtp_user, smtp_pass_encrypted, imap_host, imap_port, daily_limit, sent_today, warmup_enabled, warmup_started_at, health_score, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0, $12, now(), 100, 'active')
+       RETURNING id, email, sender_name, provider, account_type, daily_limit, sent_today, warmup_enabled,
+                 warmup_started_at, ${todayLimitSql('sending_accounts')} AS today_limit, health_score, status`,
       [
         email,
         sender_name,
@@ -77,7 +84,8 @@ export async function POST(req: NextRequest) {
         encryptedPass,
         imap_host || null,
         Number(imap_port) || 993,
-        Number(daily_limit) || 30,
+        Math.min(5000, Math.max(1, Number(daily_limit) || 30)),
+        warmup_enabled !== false,
       ]
     );
 
@@ -103,11 +111,35 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
   }
   try {
-    const { id, status } = await req.json();
+    const { id, status, warmup_enabled, restart_warmup } = await req.json();
+    if (!isUuid(id)) return NextResponse.json({ error: 'Dữ liệu không hợp lệ' }, { status: 400 });
+    await ensureRuntimeSchema();
+    const sets: string[] = [];
+    const params: unknown[] = [id];
+    if (status !== undefined) {
+      if (!['active', 'paused'].includes(status)) {
+        return NextResponse.json({ error: 'Trạng thái không hợp lệ' }, { status: 400 });
+      }
+      params.push(status);
+      const n = params.length;
+      // Bật lại hộp thư đang lỗi thì xóa lỗi cũ để cron thử gửi lại
+      sets.push(`status = $${n}::account_status`, `last_error = CASE WHEN $${n}::text = 'active' THEN NULL ELSE last_error END`);
+    }
+    if (typeof warmup_enabled === 'boolean') {
+      params.push(warmup_enabled);
+      sets.push(`warmup_enabled = $${params.length}`);
+    }
+    if (restart_warmup === true) {
+      sets.push('warmup_enabled = true', 'warmup_started_at = now()');
+    }
+    if (sets.length === 0) return NextResponse.json({ error: 'Không có gì để cập nhật' }, { status: 400 });
     const rows = await query(
-      'UPDATE public.sending_accounts SET status = $1 WHERE id = $2 RETURNING id, status',
-      [status, id]
+      `UPDATE public.sending_accounts SET ${sets.join(', ')} WHERE id = $1
+       RETURNING id, status, last_error, warmup_enabled, warmup_started_at,
+                 ${todayLimitSql('sending_accounts')} AS today_limit`,
+      params
     );
+    if (rows.length === 0) return NextResponse.json({ error: 'Không tìm thấy hộp thư' }, { status: 404 });
     return NextResponse.json({ success: true, account: rows[0] });
   } catch (err) {
     console.error('PATCH /api/accounts error:', err);

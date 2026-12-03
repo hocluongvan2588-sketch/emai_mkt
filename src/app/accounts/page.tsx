@@ -8,8 +8,11 @@ import {
   X,
   CheckCircle2,
   Loader2,
+  Flame,
+  RotateCcw,
 } from 'lucide-react';
 import { EmailProvider, SendingAccount } from '@/lib/types';
+import { WARMUP_START, WARMUP_STEP_PER_DAY, warmupState } from '@/lib/warmup';
 
 const PROVIDER_LABELS: Record<EmailProvider, string> = {
   google: 'Google Workspace',
@@ -38,6 +41,7 @@ export default function SendingAccountsPage() {
   const [senderName, setSenderName] = useState('');
   const [smtpPassword, setSmtpPassword] = useState('');
   const [dailyLimit, setDailyLimit] = useState(30);
+  const [warmupOn, setWarmupOn] = useState(true);
 
   const toggleStatus = async (id: string) => {
     const target = accounts.find((a) => a.id === id);
@@ -46,11 +50,26 @@ export default function SendingAccountsPage() {
     setAccounts((prev) =>
       prev.map((acc) => (acc.id === id ? { ...acc, status: nextStatus } : acc))
     );
-    await fetch('/api/accounts', {
+    await patchAccount(id, { status: nextStatus });
+  };
+
+  const patchAccount = async (id: string, body: Record<string, unknown>) => {
+    const res = await fetch('/api/accounts', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status: nextStatus }),
+      body: JSON.stringify({ id, ...body }),
     });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.account) {
+      setAccounts((prev) => prev.map((acc) => (acc.id === id ? { ...acc, ...data.account } : acc)));
+    }
+  };
+
+  const toggleWarmup = (acc: SendingAccount) => patchAccount(acc.id, { warmup_enabled: !acc.warmup_enabled });
+
+  const restartWarmup = (acc: SendingAccount) => {
+    if (!confirm(`Bắt đầu làm nóng lại ${acc.email}? Hạn mức hôm nay sẽ về ${WARMUP_START} email.`)) return;
+    patchAccount(acc.id, { restart_warmup: true });
   };
 
   const handleAddAccount = async (e: React.FormEvent) => {
@@ -80,6 +99,7 @@ export default function SendingAccountsPage() {
           imap_host: presetHosts[provider].imap,
           imap_port: 993,
           daily_limit: dailyLimit,
+          warmup_enabled: warmupOn,
         }),
       });
       const data = await res.json();
@@ -118,7 +138,9 @@ export default function SendingAccountsPage() {
       {/* Accounts Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {accounts.map((acc) => {
-          const pct = Math.min(100, Math.round((acc.sent_today / acc.daily_limit) * 100));
+          const warm = warmupState(acc.daily_limit, acc.warmup_enabled, acc.warmup_started_at);
+          const todayLimit = acc.today_limit ?? warm.todayLimit;
+          const pct = todayLimit > 0 ? Math.min(100, Math.round((acc.sent_today / todayLimit) * 100)) : 100;
           const isError = acc.status === 'error';
           const isActive = acc.status === 'active';
 
@@ -160,7 +182,7 @@ export default function SendingAccountsPage() {
                   <div className="mb-1.5 flex items-center justify-between text-xs">
                     <span className="font-medium text-slate-600">Đã gửi hôm nay</span>
                     <span className="font-bold text-slate-900">
-                      {acc.sent_today} / {acc.daily_limit} email
+                      {acc.sent_today} / {todayLimit} email
                     </span>
                   </div>
                   <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -176,6 +198,44 @@ export default function SendingAccountsPage() {
                     />
                   </div>
                 </div>
+
+                {acc.account_type !== 'transactional_main' && (
+                  <div className="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={acc.warmup_enabled}
+                          onChange={() => toggleWarmup(acc)}
+                          className="h-3.5 w-3.5 rounded"
+                        />
+                        Làm nóng (tăng dần lượng gửi)
+                      </label>
+                      {acc.warmup_enabled && (
+                        <button
+                          onClick={() => restartWarmup(acc)}
+                          className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800"
+                          title="Bắt đầu lại từ ngày 1"
+                        >
+                          <RotateCcw className="h-3 w-3" /> Làm lại từ đầu
+                        </button>
+                      )}
+                    </div>
+                    {acc.warmup_enabled && warm.warming ? (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-orange-700">
+                        <Flame className="h-3.5 w-3.5 shrink-0" />
+                        Ngày {warm.day}: hôm nay gửi tối đa {todayLimit} email, còn khoảng {warm.daysLeft} ngày nữa
+                        đạt {acc.daily_limit} email/ngày.
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 text-slate-500">
+                        {acc.warmup_enabled
+                          ? `Đã làm nóng xong, gửi đủ ${acc.daily_limit} email/ngày.`
+                          : `Gửi ngay ${acc.daily_limit} email/ngày. Chỉ nên tắt với hộp thư đã gửi đều đặn từ lâu.`}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
@@ -300,6 +360,22 @@ export default function SendingAccountsPage() {
                   />
                 </div>
               </div>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 p-3 text-xs">
+                <input
+                  type="checkbox"
+                  checked={warmupOn}
+                  onChange={(e) => setWarmupOn(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded"
+                />
+                <span>
+                  <span className="font-semibold text-slate-800">Làm nóng hộp thư mới</span>
+                  <span className="mt-0.5 block text-slate-500">
+                    Ngày đầu gửi {WARMUP_START} email, mỗi ngày tăng thêm {WARMUP_STEP_PER_DAY} cho tới giới hạn ở
+                    trên. Bỏ chọn nếu hộp thư đã gửi đều đặn từ lâu.
+                  </span>
+                </span>
+              </label>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

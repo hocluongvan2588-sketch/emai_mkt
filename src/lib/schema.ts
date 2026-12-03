@@ -12,7 +12,11 @@ export function ensureRuntimeSchema(): Promise<void> {
   if (!globalForSchema.veximSchemaReady) {
     globalForSchema.veximSchemaReady = pool
       .query(
-        `CREATE INDEX IF NOT EXISTS idx_email_messages_message_id ON public.email_messages(message_id_header);
+        `ALTER TABLE public.sending_accounts ADD COLUMN IF NOT EXISTS warmup_started_at timestamptz;
+         -- Hộp thư có từ trước: tính ngày làm nóng từ lúc được thêm vào hệ thống
+         UPDATE public.sending_accounts SET warmup_started_at = created_at WHERE warmup_started_at IS NULL;
+         ALTER TABLE public.sending_accounts ALTER COLUMN warmup_started_at SET DEFAULT now();
+         CREATE INDEX IF NOT EXISTS idx_email_messages_message_id ON public.email_messages(message_id_header);
          CREATE TABLE IF NOT EXISTS public.b2b_invites (
            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
            token_hash text NOT NULL UNIQUE,

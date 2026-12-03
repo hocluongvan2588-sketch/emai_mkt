@@ -105,3 +105,19 @@ curl -X POST https://emaimkt.vercel.app/api/invites/verify \
 ### Cập nhật database đã tạo từ trước
 
 Bảng `b2b_invites` và chỉ mục `idx_email_messages_message_id` được tự tạo khi chạy lần đầu. Có thể chạy lại `neon_init.sql` (các lệnh đều an toàn khi chạy lại).
+
+---
+
+## 8. Làm nóng hộp thư (warm-up)
+
+Hộp thư có `warmup_enabled = true` chỉ được gửi email chiến dịch tới hạn mức của ngày hôm nay:
+
+```
+hạn mức hôm nay = min(daily_limit, 5 + 2 × số ngày kể từ warmup_started_at)
+```
+
+Với `daily_limit = 30`, hộp thư đạt đủ hạn mức sau khoảng 2 tuần. Công thức nằm ở `src/lib/warmup.ts`, cron `send-batch` và màn hình Tổng quan dùng chung công thức này.
+
+- Cột `warmup_started_at` được tự thêm khi chạy lần đầu. Hộp thư có từ trước được tính ngày làm nóng từ `created_at`.
+- Trang Hộp thư gửi cho phép bật/tắt làm nóng từng hộp thư và bắt đầu lại từ ngày 1.
+- Thư trả lời gửi từ Hộp thư tập trung không bị giới hạn bởi làm nóng.
