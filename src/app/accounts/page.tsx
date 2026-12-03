@@ -10,8 +10,10 @@ import {
   Loader2,
   Flame,
   RotateCcw,
+  NotebookText,
 } from 'lucide-react';
 import { EmailProvider, SendingAccount } from '@/lib/types';
+import { ProviderHelp } from '@/components/accounts/ProviderHelp';
 import { WARMUP_START, WARMUP_STEP_PER_DAY, warmupState } from '@/lib/warmup';
 
 const PROVIDER_LABELS: Record<EmailProvider, string> = {
@@ -73,8 +75,17 @@ export default function SendingAccountsPage() {
       };
     }
     const p = preset[provider as Exclude<EmailProvider, 'smtp_custom'>];
-    return { smtp_host: p.smtp, smtp_port: 587, imap_host: p.imap, imap_port: 993, smtp_user: email.trim() };
+    return {
+      smtp_host: p.smtp,
+      smtp_port: 587,
+      imap_host: p.imap,
+      imap_port: 993,
+      smtp_user: provider === 'resend_ses' ? 'resend' : email.trim(),
+    };
   };
+
+  // App Password của Google hiển thị theo nhóm 4 ký tự có dấu cách, bỏ dấu cách trước khi gửi
+  const cleanPassword = () => (provider === 'google' ? smtpPassword.replace(/\s+/g, '') : smtpPassword);
 
   const resetForm = () => {
     setEmail('');
@@ -99,7 +110,7 @@ export default function SendingAccountsPage() {
       const res = await fetch('/api/accounts/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, smtp_password: smtpPassword, ...serverConfig() }),
+        body: JSON.stringify({ email, smtp_password: cleanPassword(), ...serverConfig() }),
       });
       const data = await res.json();
       if (!res.ok) setFormError(data.error || 'Không kiểm tra được');
@@ -155,7 +166,7 @@ export default function SendingAccountsPage() {
           provider,
           account_type: provider === 'resend_ses' ? 'transactional_main' : 'outreach_satellite',
           ...serverConfig(),
-          smtp_password: smtpPassword,
+          smtp_password: cleanPassword(),
           daily_limit: dailyLimit,
           warmup_enabled: warmupOn,
         }),
@@ -345,9 +356,20 @@ export default function SendingAccountsPage() {
                 </div>
               )}
               <div>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Nhà cung cấp (Cấu hình nhanh)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Nhà cung cấp (Cấu hình nhanh)
+                  </label>
+                  <a
+                    href="/huong-dan#hop-thu-gui"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline"
+                  >
+                    <NotebookText className="h-3.5 w-3.5" />
+                    Xem hướng dẫn cấu hình
+                  </a>
+                </div>
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   {(
                     [
@@ -374,6 +396,7 @@ export default function SendingAccountsPage() {
                     </button>
                   ))}
                 </div>
+                <ProviderHelp provider={provider} />
               </div>
 
               <div>
@@ -472,13 +495,13 @@ export default function SendingAccountsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
-                    {isCustom ? 'Mật khẩu hộp thư' : 'App Password / SMTP Pass'}
+                    {isCustom ? 'Mật khẩu hộp thư' : provider === 'resend_ses' ? 'API key Resend' : 'App Password'}
                   </label>
                   <input
                     type="password"
                     value={smtpPassword}
                     onChange={(e) => setSmtpPassword(e.target.value)}
-                    placeholder="Mã hóa AES-256"
+                    placeholder={provider === 'google' ? 'Mật khẩu ứng dụng 16 ký tự' : 'Được mã hóa khi lưu'}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
                   />
                 </div>
