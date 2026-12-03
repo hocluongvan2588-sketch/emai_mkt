@@ -1,22 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
 import { isDatabaseConfigured, query } from '@/lib/db';
-import { decryptSecret } from '@/lib/crypto';
 import { parseTemplate } from '@/lib/spintax';
+import {
+  createSmtpTransport,
+  formatFrom,
+  isAuthError,
+  stripReplyPrefix,
+  verifyCronSecret,
+} from '@/lib/mailer';
+import { buildFooter, getAppBaseUrl, oneClickUnsubscribeUrl, unsubscribeUrl } from '@/lib/unsubscribe';
 
 // Một lượt gửi có thể mất vài chục giây khi nhiều hộp thư cùng gửi
 export const maxDuration = 60;
 
 /** Dừng nhận việc mới khi lượt chạy đã dùng gần hết thời gian cho phép. */
 const RUN_BUDGET_MS = 45_000;
-
-function verifyCronSecret(req: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return true;
-  const querySecret = req.nextUrl.searchParams.get('secret');
-  const authHeader = req.headers.get('authorization');
-  return querySecret === secret || authHeader === `Bearer ${secret}`;
-}
 
 function isWithinSchedule(
   timezone: string,
@@ -56,19 +54,6 @@ function hasRested(lastSentAt: Date | null, minSec: number, maxSec: number): boo
   return (Date.now() - new Date(lastSentAt).getTime()) / 1000 >= wait;
 }
 
-function isAuthError(err: unknown): boolean {
-  const e = err as { code?: string; responseCode?: number; message?: string };
-  return (
-    e?.code === 'EAUTH' ||
-    e?.responseCode === 535 ||
-    /auth|535|invalid login|username and password/i.test(e?.message || '')
-  );
-}
-
-function stripReplyPrefix(subject: string): string {
-  return subject.replace(/^\s*((re|fw|fwd)\s*:\s*)+/i, '').trim();
-}
-
 interface Account {
   id: string;
   email: string;
@@ -99,6 +84,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'DATABASE_URL not configured' }, { status: 500 });
   }
 
+  const baseUrl = getAppBaseUrl(req.nextUrl.origin);
   const startedAt = Date.now();
   const outOfTime = () => Date.now() - startedAt > RUN_BUDGET_MS;
   let sentCount = 0;
@@ -195,6 +181,7 @@ export async function GET(req: NextRequest) {
           hs_code: string;
           product_category: string;
           country: string;
+          role_type: string;
           status: string;
         }>('SELECT * FROM public.leads WHERE id = $1 LIMIT 1', [cl.lead_id]);
         const lead = leadRows[0];
@@ -232,25 +219,22 @@ export async function GET(req: NextRequest) {
         }
         const bodyText = parseTemplate(step.body_template, lead);
 
+        // Chân email: địa chỉ công ty + link hủy nhận (bắt buộc theo CAN-SPAM)
+        const footer = buildFooter(lead.role_type, unsubscribeUrl(baseUrl, lead.id));
+        const oneClick = oneClickUnsubscribeUrl(baseUrl, lead.id);
+
         let messageId: string | null = null;
         try {
-          const transporter = nodemailer.createTransport({
-            host: account.smtp_host!,
-            port: account.smtp_port || 587,
-            secure: account.smtp_port === 465,
-            auth: { user: account.smtp_user || account.email, pass: decryptSecret(account.smtp_pass_encrypted!) },
-            connectionTimeout: 15_000,
-            greetingTimeout: 10_000,
-            socketTimeout: 20_000,
-          });
-          const info = await transporter.sendMail({
-            from: `"${account.sender_name}" <${account.email}>`,
+          const info = await createSmtpTransport(account).sendMail({
+            from: formatFrom(account),
             to: lead.email,
             subject,
-            text: bodyText,
-            html: campaign.plain_text_only ? undefined : bodyText.replace(/\n/g, '<br/>'),
+            text: bodyText + footer.text,
+            html: campaign.plain_text_only ? undefined : bodyText.replace(/\n/g, '<br/>') + footer.html,
             inReplyTo,
             references,
+            list: { unsubscribe: oneClick },
+            headers: { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
           });
           messageId = info.messageId || null;
         } catch (err) {

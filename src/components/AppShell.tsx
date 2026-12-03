@@ -15,9 +15,11 @@ import {
   ShieldCheck,
   UserCog,
   NotebookText,
+  UsersRound,
+  KeyRound,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { SessionUser } from '@/lib/auth';
+import type { SessionUser } from '@/lib/session-token';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Tổng quan', icon: LayoutDashboard, adminOnly: false },
@@ -25,6 +27,7 @@ const NAV_ITEMS = [
   { href: '/campaigns', label: 'Chiến dịch', icon: Send, adminOnly: false },
   { href: '/leads', label: 'Danh bạ khách hàng', icon: Users, adminOnly: false },
   { href: '/accounts', label: 'Hộp thư gửi', icon: MailCheck, adminOnly: true },
+  { href: '/users', label: 'Người dùng', icon: UsersRound, adminOnly: true },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -34,7 +37,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [checkedAuth, setCheckedAuth] = useState(false);
 
-  const isLoginPage = pathname === '/login';
+  // Trang đăng nhập và trang hủy nhận email (/u/...) mở được khi chưa đăng nhập
+  const isLoginPage = pathname === '/login' || pathname.startsWith('/u/');
   const isGuidePage = pathname.startsWith('/huong-dan');
 
   useEffect(() => {
@@ -194,9 +198,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </span>
               </div>
+              <Link
+                href="/doi-mat-khau"
+                onClick={() => setMobileOpen(false)}
+                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                Đổi mật khẩu
+              </Link>
               <button
                 onClick={handleLogout}
-                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Đăng xuất

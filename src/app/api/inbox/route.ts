@@ -1,7 +1,11 @@
-import { connection, NextResponse } from 'next/server';
+import { connection, NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
+import { requireUser } from '@/lib/auth';
+import { isUuid } from '@/lib/campaign-leads';
 
 export async function GET() {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
   // Luôn đọc dữ liệu mới, không dùng bản dựng sẵn lúc build
   await connection();
   if (!isDatabaseConfigured()) {
@@ -40,8 +44,12 @@ export async function GET() {
        FROM public.email_threads t
        LEFT JOIN public.leads l ON l.id = t.lead_id
        LEFT JOIN public.sending_accounts a ON a.id = t.sending_account_id
+       -- Chỉ hiện hội thoại khách đã trả lời; email chiến dịch chưa có phản hồi không cần xử lý ở đây
+       WHERE EXISTS (
+         SELECT 1 FROM public.email_messages m WHERE m.thread_id = t.id AND m.direction = 'inbound'
+       )
        ORDER BY t.last_message_at DESC
-       LIMIT 100`
+       LIMIT 200`
     );
 
     const messages = await query<{
@@ -51,7 +59,11 @@ export async function GET() {
       body_text: string;
       sent_at: string;
       status: string;
-    }>('SELECT id, thread_id, direction, body_text, sent_at, status FROM public.email_messages ORDER BY sent_at ASC');
+    }>(
+      `SELECT id, thread_id, direction, body_text, sent_at, status FROM public.email_messages
+       WHERE thread_id = ANY($1::uuid[]) ORDER BY sent_at ASC`,
+      [threads.map((t) => t.id)]
+    );
 
     const formatted = threads.map((t) => ({
       id: t.id,
@@ -87,5 +99,22 @@ export async function GET() {
   } catch (err) {
     console.error('GET /api/inbox error:', err);
     return NextResponse.json({ error: 'Lỗi tải hộp thư tập trung' }, { status: 500 });
+  }
+}
+
+/** Đánh dấu hội thoại đã đọc / chưa đọc. */
+export async function PATCH(req: NextRequest) {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
+  try {
+    const { id, is_read } = await req.json();
+    if (!isUuid(id) || typeof is_read !== 'boolean') {
+      return NextResponse.json({ error: 'Dữ liệu không hợp lệ' }, { status: 400 });
+    }
+    await query('UPDATE public.email_threads SET is_read = $1 WHERE id = $2', [is_read, id]);
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error('PATCH /api/inbox error:', err);
+    return NextResponse.json({ error: 'Lỗi cập nhật hội thoại' }, { status: 500 });
   }
 }

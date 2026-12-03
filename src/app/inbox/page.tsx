@@ -11,9 +11,9 @@ import {
   CheckCircle2,
   Loader2,
   Mail,
+  AlertTriangle,
 } from 'lucide-react';
 import { EmailThread } from '@/lib/types';
-import { createSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 
 type InboxFilter = 'all' | 'unread' | 'buyer_us' | 'supplier_vn' | 'interested';
 
@@ -32,58 +32,27 @@ export default function MasterInboxPage() {
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [generatingInvite, setGeneratingInvite] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
 
   useEffect(() => {
-    fetch('/api/inbox')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data.threads)) {
+    let mounted = true;
+    const load = (first: boolean) =>
+      fetch('/api/inbox')
+        .then((res) => res.json())
+        .then((data) => {
+          if (!mounted || !Array.isArray(data.threads)) return;
           setThreads(data.threads);
-          if (data.threads[0]?.id) setSelectedId(data.threads[0].id);
-        }
-      })
-      .catch(console.error);
-  }, []);
-
-  // Supabase Realtime subscription for incoming IMAP replies
-  useEffect(() => {
-    if (!isSupabaseConfigured()) return;
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) return;
-
-    const channel = supabase
-      .channel('master-inbox-realtime')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'email_messages' },
-        (payload) => {
-          const newMsg = payload.new as {
-            id: string;
-            thread_id: string;
-            direction: 'inbound' | 'outbound';
-            body_text: string;
-            sent_at: string;
-            status: 'queued' | 'sent' | 'failed' | 'bounced';
-          };
-          setThreads((prev) =>
-            prev.map((t) =>
-              t.id === newMsg.thread_id
-                ? {
-                    ...t,
-                    is_read: newMsg.direction === 'outbound',
-                    last_message_at: newMsg.sent_at,
-                    messages: [...(t.messages || []), newMsg],
-                  }
-                : t
-            )
-          );
-        }
-      )
-      .subscribe();
-
+          if (first && data.threads[0]?.id) setSelectedId(data.threads[0].id);
+        })
+        .catch(console.error);
+    load(true);
+    // Thư trả lời mới được đồng bộ IMAP vài phút một lần, tải lại danh sách mỗi phút
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load(false);
+    }, 60_000);
     return () => {
-      supabase.removeChannel(channel);
+      mounted = false;
+      clearInterval(timer);
     };
   }, []);
 
@@ -103,9 +72,9 @@ export default function MasterInboxPage() {
     [threads, selectedId, filteredThreads]
   );
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3500);
+  const showToast = (text: string, tone: 'ok' | 'error' = 'ok') => {
+    setToastMsg({ text, tone });
+    setTimeout(() => setToastMsg(null), tone === 'error' ? 7000 : 3500);
   };
 
   const handleSelectThread = (thread: EmailThread) => {
@@ -114,6 +83,11 @@ export default function MasterInboxPage() {
       setThreads((prev) =>
         prev.map((t) => (t.id === thread.id ? { ...t, is_read: true } : t))
       );
+      fetch('/api/inbox', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: thread.id, is_read: true }),
+      }).catch(() => {});
     }
   };
 
@@ -124,24 +98,14 @@ export default function MasterInboxPage() {
       const res = await fetch('/api/inbox/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          threadId: selectedThread.id,
-          sendingAccountId: selectedThread.sending_account_id,
-          toEmail: selectedThread.lead?.email,
-          subject: selectedThread.subject,
-          bodyText: replyText,
-        }),
+        body: JSON.stringify({ threadId: selectedThread.id, bodyText: replyText }),
       });
-      if (!res.ok) throw new Error('Gửi phản hồi thất bại');
-
-      const newMessage = {
-        id: `msg-${Date.now()}`,
-        thread_id: selectedThread.id,
-        direction: 'outbound' as const,
-        body_text: replyText,
-        sent_at: new Date().toISOString(),
-        status: 'sent' as const,
-      };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.message) {
+        showToast(data.error || 'Có lỗi xảy ra khi gửi email phản hồi.', 'error');
+        return;
+      }
+      const newMessage = data.message;
 
       setThreads((prev) =>
         prev.map((t) =>
@@ -155,9 +119,9 @@ export default function MasterInboxPage() {
         )
       );
       setReplyText('');
-      showToast('Đã gửi phản hồi từ hộp thư vệ tinh thành công!');
+      showToast(`Đã gửi từ ${selectedThread.sending_account?.email || 'hộp thư gửi'}`);
     } catch {
-      showToast('Có lỗi xảy ra khi gửi email phản hồi.');
+      showToast('Không kết nối được tới máy chủ.', 'error');
     } finally {
       setSendingReply(false);
     }
@@ -177,13 +141,20 @@ export default function MasterInboxPage() {
           roleType: selectedThread.lead.role_type,
         }),
       });
-      const data = await res.json();
-      if (data.suggestedMessage) {
-        setReplyText(data.suggestedMessage);
-        showToast('Đã tạo Magic Link Sàn B2B và chèn mẫu câu mời vào khung chat!');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.suggestedMessage) {
+        showToast(data.error || 'Không tạo được link mời lên sàn B2B.', 'error');
+        return;
       }
+      setReplyText(data.suggestedMessage);
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.lead && t.lead.id === selectedThread.lead!.id ? { ...t, lead: { ...t.lead, status: 'interested' } } : t
+        )
+      );
+      showToast('Đã tạo link mời (hiệu lực 72 giờ) và chèn vào khung trả lời');
     } catch {
-      showToast('Không thể tạo Magic Link mời Sàn B2B.');
+      showToast('Không kết nối được tới máy chủ.', 'error');
     } finally {
       setGeneratingInvite(false);
     }
@@ -192,9 +163,17 @@ export default function MasterInboxPage() {
   return (
     <div className="space-y-4">
       {toastMsg && (
-        <div className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-          {toastMsg}
+        <div
+          className={`fixed right-5 bottom-5 z-50 flex max-w-md items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-white shadow-lg ${
+            toastMsg.tone === 'error' ? 'bg-rose-700' : 'bg-slate-900'
+          }`}
+        >
+          {toastMsg.tone === 'error' ? (
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-100" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          )}
+          {toastMsg.text}
         </div>
       )}
 
