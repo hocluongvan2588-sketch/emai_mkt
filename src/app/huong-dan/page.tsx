@@ -597,10 +597,15 @@ export default function GuidePage() {
                 <>
                   Bấm <b>Thêm hộp thư mới</b>.
                 </>,
-                'Chọn nhà cung cấp: Google Workspace, Microsoft 365, Resend/SES hoặc SMTP riêng. Hệ thống tự điền máy chủ gửi và nhận thư tương ứng.',
+                'Chọn nhà cung cấp: Google Workspace, Microsoft 365, Resend/SES hoặc SMTP riêng. Với ba lựa chọn đầu, hệ thống tự điền máy chủ gửi và nhận thư.',
                 'Nhập địa chỉ email, tên hiển thị khi gửi (ví dụ: Lan Nguyễn - Vexim Global).',
                 'Nhập App Password (mật khẩu ứng dụng) của hộp thư. Mật khẩu được mã hóa trước khi lưu.',
                 'Đặt giới hạn gửi mỗi ngày. Với hộp thư vệ tinh nên để 30.',
+                <>
+                  Bấm <b>Kiểm tra kết nối</b>. Hệ thống đăng nhập thử vào hộp thư để gửi (SMTP) và
+                  nhận thư (IMAP), rồi báo kết quả từng phần. Nếu báo lỗi, sửa theo lý do hiện ra rồi
+                  kiểm tra lại.
+                </>,
                 <>
                   Bấm <b>Lưu hộp thư</b>.
                 </>,
@@ -611,6 +616,45 @@ export default function GuidePage() {
               alt="Form thêm hộp thư mới"
               caption="Hình 19. Form thêm hộp thư mới"
             />
+            <p className="font-semibold text-slate-900">
+              Email đặt ở nhà cung cấp khác (Tenten, Mắt Bão, PA Việt Nam, Zoho...)
+            </p>
+            <p>
+              Chọn <b>SMTP Riêng</b>. Form hiện thêm ô nhập máy chủ gửi, máy chủ nhận, cổng và tên
+              đăng nhập. Các thông tin này có trong email bàn giao dịch vụ hoặc trang quản trị email
+              của nhà cung cấp. Cổng thường dùng là 465 (SSL) để gửi và 993 (SSL) để nhận. Tên đăng
+              nhập để trống nếu giống địa chỉ email. Mật khẩu là mật khẩu của hộp thư đó.
+            </p>
+            <Screenshot
+              src="/huong-dan/23-smtp-rieng.png"
+              alt="Thêm hộp thư SMTP riêng"
+              caption="Hình 20. Thêm hộp thư đặt ở nhà cung cấp riêng và kiểm tra kết nối"
+              w={2880}
+              h={2500}
+            />
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Sai tên đăng nhập hoặc mật khẩu</b>: nhập lại mật khẩu, hoặc thử tên đăng nhập là
+                phần trước dấu @.
+              </li>
+              <li>
+                <b>Không tìm thấy máy chủ</b>: kiểm tra lại địa chỉ máy chủ, ví dụ thiếu chữ
+                &quot;mail.&quot; ở đầu.
+              </li>
+              <li>
+                <b>Hết thời gian chờ</b> hoặc <b>lỗi SSL/TLS</b>: đổi cổng gửi giữa 465 và 587.
+              </li>
+              <li>
+                Không nhập máy chủ nhận (IMAP) thì vẫn gửi được, nhưng thư khách trả lời sẽ không về
+                Hộp thư tập trung và chuỗi email nhắc không tự dừng.
+              </li>
+            </ul>
+            <Note>
+              Không nên dùng hộp thư của tên miền chính công ty để gửi chiến dịch chào hàng. Nếu bị
+              đánh dấu thư rác, email thường ngày của cả công ty cũng bị ảnh hưởng. Nên mua thêm tên
+              miền gần giống để làm hộp thư vệ tinh.
+            </Note>
+
             <p className="font-semibold text-slate-900">Làm nóng hộp thư mới</p>
             <p>
               Hộp thư mới gửi ngay 30 email một ngày rất dễ bị Gmail và Outlook xếp vào thư rác. Vì
@@ -652,7 +696,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/20-nguoi-dung.png"
               alt="Danh sách người dùng"
-              caption="Hình 20. Danh sách người dùng"
+              caption="Hình 21. Danh sách người dùng"
             />
             <p className="font-semibold text-slate-900">Thêm người dùng</p>
             <Steps
@@ -672,7 +716,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/21-them-nguoi-dung.png"
               alt="Form thêm người dùng"
-              caption="Hình 21. Form thêm người dùng"
+              caption="Hình 22. Form thêm người dùng"
             />
             <ul className="list-disc space-y-1 pl-5">
               <li>
@@ -704,7 +748,7 @@ export default function GuidePage() {
             <Screenshot
               src="/huong-dan/22-huy-nhan.png"
               alt="Trang xác nhận hủy nhận"
-              caption="Hình 22. Trang khách thấy khi bấm đường dẫn hủy nhận"
+              caption="Hình 23. Trang khách thấy khi bấm đường dẫn hủy nhận"
             />
             <Note>
               Khách đã hủy nhận không được chọn vào chiến dịch mới, và không thể gửi trả lời hay thư

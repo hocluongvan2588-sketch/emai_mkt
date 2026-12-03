@@ -5,6 +5,7 @@ import { getSessionUser, requireUser } from '@/lib/auth';
 import { ensureRuntimeSchema } from '@/lib/schema';
 import { todayLimitSql } from '@/lib/warmup';
 import { isUuid } from '@/lib/campaign-leads';
+import { IMAP_PORTS, SMTP_PORTS } from '@/lib/mail-test';
 
 export async function GET() {
   const session = await requireUser();
@@ -60,6 +61,22 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    const smtpHost = String(smtp_host || '').trim().toLowerCase();
+    const imapHost = String(imap_host || '').trim().toLowerCase();
+    const smtpPort = Number(smtp_port) || 587;
+    const imapPort = Number(imap_port) || 993;
+    if (!smtpHost) {
+      return NextResponse.json({ error: 'Chưa nhập máy chủ gửi (SMTP)' }, { status: 400 });
+    }
+    if (!SMTP_PORTS.includes(smtpPort) || (imapHost && !IMAP_PORTS.includes(imapPort))) {
+      return NextResponse.json({ error: 'Cổng máy chủ không hợp lệ' }, { status: 400 });
+    }
+    const existing = await query('SELECT 1 FROM public.sending_accounts WHERE lower(email) = lower($1)', [
+      String(email).trim(),
+    ]);
+    if (existing.length > 0) {
+      return NextResponse.json({ error: 'Hộp thư này đã có trong hệ thống' }, { status: 409 });
+    }
 
     if (!isDatabaseConfigured()) {
       return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
@@ -74,16 +91,16 @@ export async function POST(req: NextRequest) {
        RETURNING id, email, sender_name, provider, account_type, daily_limit, sent_today, warmup_enabled,
                  warmup_started_at, ${todayLimitSql('sending_accounts')} AS today_limit, health_score, status`,
       [
-        email,
-        sender_name,
+        String(email).trim(),
+        String(sender_name).trim(),
         provider || 'google',
         account_type || 'outreach_satellite',
-        smtp_host || null,
-        Number(smtp_port) || 587,
-        smtp_user || email,
+        smtpHost,
+        smtpPort,
+        String(smtp_user || '').trim() || String(email).trim(),
         encryptedPass,
-        imap_host || null,
-        Number(imap_port) || 993,
+        imapHost || null,
+        imapPort,
         Math.min(5000, Math.max(1, Number(daily_limit) || 30)),
         warmup_enabled !== false,
       ]

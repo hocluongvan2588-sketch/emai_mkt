@@ -121,3 +121,9 @@ Với `daily_limit = 30`, hộp thư đạt đủ hạn mức sau khoảng 2 tu�
 - Cột `warmup_started_at` được tự thêm khi chạy lần đầu. Hộp thư có từ trước được tính ngày làm nóng từ `created_at`.
 - Trang Hộp thư gửi cho phép bật/tắt làm nóng từng hộp thư và bắt đầu lại từ ngày 1.
 - Thư trả lời gửi từ Hộp thư tập trung không bị giới hạn bởi làm nóng.
+
+---
+
+## 9. Hộp thư đặt ở nhà cung cấp riêng (Tenten, Mắt Bão, Zoho...)
+
+Chọn **SMTP Riêng** khi thêm hộp thư, nhập máy chủ gửi/nhận, cổng (SMTP 465 hoặc 587, IMAP 993 hoặc 143) và tên đăng nhập. Nút **Kiểm tra kết nối** gọi `POST /api/accounts/test` (chỉ Admin) để đăng nhập thử SMTP và IMAP, không lưu gì. API chỉ nhận các cổng email thông dụng (SMTP 25, 465, 587, 2525; IMAP 143, 993).
