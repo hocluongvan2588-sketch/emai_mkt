@@ -357,7 +357,8 @@ export default function GuidePage() {
 
             <p>
               <b>Bước 2. Soạn chuỗi email.</b> Nhập tiêu đề và nội dung cho email mở đầu, sau đó
-              nhập nội dung email nhắc và số ngày chờ sau email đầu.
+              soạn các email nhắc. Mặc định có 2 email nhắc (cả chuỗi 3 email), bấm{' '}
+              <b>Thêm email nhắc</b> để thêm, tối đa 3 email nhắc.
             </p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
@@ -376,6 +377,20 @@ export default function GuidePage() {
                 <b>Email nhắc</b> không cần nhập tiêu đề. Hệ thống tự gửi với tiêu đề{' '}
                 <Code>Re: (tiêu đề email mở đầu)</Code>, từ đúng hộp thư đã gửi email đầu, và nối tiếp
                 vào cùng cuộc hội thoại trong hộp thư của khách.
+              </li>
+              <li>
+                <b>Số ngày chờ</b> của mỗi email nhắc tính từ email ngay trước nó. Nhãn{' '}
+                <b>Gửi ngày ...</b> cho biết email đó đi vào ngày thứ mấy kể từ email mở đầu. Mặc định
+                là ngày 1, 4 và 11.
+              </li>
+              <li>
+                Nên dùng 3 email: email mở đầu, một email nhắc ngắn, và một email chào kết thúc.
+                Phần lớn khách trả lời ở email thứ hai hoặc thứ ba. Gửi nhiều hơn 4 email cho người
+                chưa từng trả lời dễ bị bấm báo thư rác, làm hỏng hộp thư gửi.
+              </li>
+              <li>
+                Bấm <b>Bỏ email này</b> hoặc để trống nội dung thì email nhắc đó không được gửi.
+                Khách trả lời ở bất kỳ email nào thì các email nhắc còn lại tự dừng.
               </li>
               <li>
                 Bấm <b>Xem trước ngẫu nhiên</b> để xem thử một email hoàn chỉnh với dữ liệu khách
