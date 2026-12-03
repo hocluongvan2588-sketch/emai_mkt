@@ -1,6 +1,7 @@
 import { connection, NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured, query } from '@/lib/db';
 import { getSessionUser, requireUser } from '@/lib/auth';
+import { isUuid } from '@/lib/campaign-leads';
 import { buildLead, isKnownRole, isValidEmail, LEAD_FIELDS, LeadInput, parseRole } from '@/lib/lead-import';
 import type { Lead, LeadRoleType } from '@/lib/types';
 
@@ -256,5 +257,61 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('POST /api/leads error:', err);
     return NextResponse.json({ error: 'Lỗi lưu khách hàng vào cơ sở dữ liệu' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: 'Vui lòng đăng nhập lại' }, { status: 401 });
+  }
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
+  }
+
+  let ids: string[] = [];
+  const qId = req.nextUrl.searchParams.get('id');
+  if (qId) {
+    ids = [qId];
+  } else {
+    try {
+      const body = await req.json();
+      if (Array.isArray(body?.ids)) {
+        ids = body.ids.map((x: unknown) => String(x || ''));
+      } else if (body?.id) {
+        ids = [String(body.id)];
+      }
+    } catch {
+      // không có body
+    }
+  }
+
+  const validIds = [...new Set(ids)].filter((id) => isUuid(id));
+  if (validIds.length === 0) {
+    return NextResponse.json({ error: 'Mã khách hàng không hợp lệ' }, { status: 400 });
+  }
+  if (validIds.length > MAX_ROWS_PER_REQUEST) {
+    return NextResponse.json(
+      { error: `Mỗi lần xóa tối đa ${MAX_ROWS_PER_REQUEST} khách hàng` },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const deleted = await query<{ id: string; email: string }>(
+      'DELETE FROM public.leads WHERE id = ANY($1::uuid[]) RETURNING id, email',
+      [validIds]
+    );
+    if (deleted.length === 0) {
+      return NextResponse.json({ error: 'Không tìm thấy khách hàng để xóa' }, { status: 404 });
+    }
+    return NextResponse.json({
+      success: true,
+      deletedCount: deleted.length,
+      deletedIds: deleted.map((d) => d.id),
+    });
+  } catch (err) {
+    console.error('DELETE /api/leads error:', err);
+    return NextResponse.json({ error: 'Lỗi xóa khách hàng' }, { status: 500 });
   }
 }

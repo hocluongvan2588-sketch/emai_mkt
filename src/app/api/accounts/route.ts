@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isDatabaseConfigured, query } from '@/lib/db';
+import { getPool, isDatabaseConfigured, query } from '@/lib/db';
 import { encryptSecret } from '@/lib/crypto';
 import { getSessionUser, requireUser } from '@/lib/auth';
 import { ensureRuntimeSchema } from '@/lib/schema';
@@ -179,5 +179,57 @@ export async function PATCH(req: NextRequest) {
   } catch (err) {
     console.error('PATCH /api/accounts error:', err);
     return NextResponse.json({ error: 'Lỗi cập nhật hộp thư' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const user = await getSessionUser();
+  if (!user || user.role !== 'admin') {
+    return NextResponse.json(
+      { error: 'Chỉ Quản trị viên (Admin) mới có quyền xóa hộp thư gửi' },
+      { status: 403 }
+    );
+  }
+  const pool = getPool();
+  if (!pool) {
+    return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
+  }
+
+  let id = req.nextUrl.searchParams.get('id') || '';
+  if (!id) {
+    try {
+      const body = await req.json();
+      id = String(body?.id || '');
+    } catch {
+      // không có body
+    }
+  }
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: 'Mã hộp thư không hợp lệ' }, { status: 400 });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      'UPDATE public.campaigns SET sending_account_ids = array_remove(sending_account_ids, $1::uuid) WHERE $1::uuid = ANY(sending_account_ids)',
+      [id]
+    );
+    const res = await client.query<{ id: string; email: string }>(
+      'DELETE FROM public.sending_accounts WHERE id = $1 RETURNING id, email',
+      [id]
+    );
+    if (res.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return NextResponse.json({ error: 'Không tìm thấy hộp thư' }, { status: 404 });
+    }
+    await client.query('COMMIT');
+    return NextResponse.json({ success: true, deleted: res.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('DELETE /api/accounts error:', err);
+    return NextResponse.json({ error: 'Lỗi xóa hộp thư' }, { status: 500 });
+  } finally {
+    client.release();
   }
 }
