@@ -39,6 +39,7 @@ export interface SendingAccount {
   health_score: number;
   status: AccountStatus;
   last_error?: string | null;
+  signature?: string;
   created_at?: string;
 }
 
@@ -55,6 +56,7 @@ export interface Lead {
   product_category: string;
   customs_note: string;
   status: LeadStatus;
+  last_clicked_at?: string | null;
   tags: string[];
   created_at?: string;
 }
@@ -82,10 +84,13 @@ export interface Campaign {
   max_delay_seconds: number;
   stop_on_reply: boolean;
   plain_text_only: boolean;
+  cta_text?: string | null;
+  cta_url?: string | null;
   steps?: CampaignStep[];
   leads_count?: number;
   sent_count?: number;
   replied_count?: number;
+  clicked_count?: number;
   created_at?: string;
 }
 

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  MousePointerClick,
 } from 'lucide-react';
 import { Lead, LeadStatus } from '@/lib/types';
 import { AddLeadModal } from '@/components/leads/AddLeadModal';
@@ -285,6 +286,15 @@ export default function LeadsPage() {
                       >
                         {badge.label}
                       </span>
+                      {lead.last_clicked_at && (
+                        <span
+                          className="mt-1 flex w-fit items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
+                          title={`Bấm link sàn lúc ${new Date(lead.last_clicked_at).toLocaleString('vi-VN')}`}
+                        >
+                          <MousePointerClick className="h-3 w-3" />
+                          Đã bấm link
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );

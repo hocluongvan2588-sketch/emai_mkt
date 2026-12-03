@@ -29,7 +29,16 @@ export function ensureRuntimeSchema(): Promise<void> {
            used_at timestamptz,
            created_at timestamptz NOT NULL DEFAULT now()
          );
-         CREATE INDEX IF NOT EXISTS idx_b2b_invites_lead ON public.b2b_invites(lead_id);`
+         CREATE INDEX IF NOT EXISTS idx_b2b_invites_lead ON public.b2b_invites(lead_id);
+         -- Chữ ký dạng chữ gắn cuối email của từng hộp thư
+         ALTER TABLE public.sending_accounts ADD COLUMN IF NOT EXISTS signature text NOT NULL DEFAULT '';
+         -- Nút bấm trong email mở đầu (kiểu "chữ + nút bấm")
+         ALTER TABLE public.campaigns ADD COLUMN IF NOT EXISTS cta_text text;
+         ALTER TABLE public.campaigns ADD COLUMN IF NOT EXISTS cta_url text;
+         -- Theo dõi khách bấm link
+         ALTER TABLE public.campaign_leads ADD COLUMN IF NOT EXISTS clicked_at timestamptz;
+         ALTER TABLE public.campaign_leads ADD COLUMN IF NOT EXISTS click_count integer NOT NULL DEFAULT 0;
+         ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS last_clicked_at timestamptz;`
       )
       .then(() => undefined)
       .catch((err) => {

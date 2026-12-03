@@ -10,6 +10,7 @@ import {
   Loader2,
   Flame,
   RotateCcw,
+  PenLine,
   NotebookText,
 } from 'lucide-react';
 import { EmailProvider, SendingAccount } from '@/lib/types';
@@ -44,6 +45,11 @@ export default function SendingAccountsPage() {
   const [smtpPassword, setSmtpPassword] = useState('');
   const [dailyLimit, setDailyLimit] = useState(30);
   const [warmupOn, setWarmupOn] = useState(true);
+  const [signature, setSignature] = useState('');
+  // Sửa chữ ký của hộp thư đã có
+  const [editingSigId, setEditingSigId] = useState<string | null>(null);
+  const [sigDraft, setSigDraft] = useState('');
+  const [sigSaving, setSigSaving] = useState(false);
   const [smtpHost, setSmtpHost] = useState('');
   const [smtpPort, setSmtpPort] = useState(465);
   const [imapHost, setImapHost] = useState('');
@@ -94,6 +100,7 @@ export default function SendingAccountsPage() {
     setSmtpHost('');
     setImapHost('');
     setLoginUser('');
+    setSignature('');
     setFormError(null);
     setTestResult(null);
   };
@@ -144,6 +151,13 @@ export default function SendingAccountsPage() {
     }
   };
 
+  const saveSignature = async (id: string) => {
+    setSigSaving(true);
+    await patchAccount(id, { signature: sigDraft });
+    setSigSaving(false);
+    setEditingSigId(null);
+  };
+
   const toggleWarmup = (acc: SendingAccount) => patchAccount(acc.id, { warmup_enabled: !acc.warmup_enabled });
 
   const restartWarmup = (acc: SendingAccount) => {
@@ -169,6 +183,7 @@ export default function SendingAccountsPage() {
           smtp_password: cleanPassword(),
           daily_limit: dailyLimit,
           warmup_enabled: warmupOn,
+          signature,
         }),
       });
       const data = await res.json();
@@ -307,6 +322,57 @@ export default function SendingAccountsPage() {
                     )}
                   </div>
                 )}
+
+                <div className="mt-3 rounded-xl border border-slate-200 px-3 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-700">Chữ ký cuối email</span>
+                    {editingSigId !== acc.id && (
+                      <button
+                        onClick={() => {
+                          setEditingSigId(acc.id);
+                          setSigDraft(acc.signature || '');
+                        }}
+                        className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800"
+                      >
+                        <PenLine className="h-3 w-3" /> {acc.signature ? 'Sửa' : 'Thêm chữ ký'}
+                      </button>
+                    )}
+                  </div>
+                  {editingSigId === acc.id ? (
+                    <div className="mt-2 space-y-2">
+                      <textarea
+                        rows={3}
+                        value={sigDraft}
+                        onChange={(e) => setSigDraft(e.target.value)}
+                        placeholder={'Hung Nguyen\nSourcing Manager | Vexim Global\n+84 912 345 678 | veximtrade.com'}
+                        className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-blue-500 focus:outline-none"
+                        autoFocus
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          onClick={() => setEditingSigId(null)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-600"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          onClick={() => saveSignature(acc.id)}
+                          disabled={sigSaving}
+                          className="rounded-lg bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                        >
+                          Lưu chữ ký
+                        </button>
+                      </div>
+                    </div>
+                  ) : acc.signature ? (
+                    <div className="mt-1.5 whitespace-pre-line text-slate-600">{acc.signature}</div>
+                  ) : (
+                    <div className="mt-1.5 text-amber-700">
+                      Chưa có chữ ký. Nên thêm họ tên, chức danh, số điện thoại và website để buyer tin
+                      email do người thật gửi.
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
@@ -518,6 +584,22 @@ export default function SendingAccountsPage() {
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Chữ ký cuối email (không bắt buộc)
+                </label>
+                <textarea
+                  rows={3}
+                  value={signature}
+                  onChange={(e) => setSignature(e.target.value)}
+                  placeholder={'Hung Nguyen\nSourcing Manager | Vexim Global\n+84 912 345 678 | veximtrade.com'}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Tự gắn vào cuối email chiến dịch và thư trả lời. Dòng đầu là họ tên, in đậm trong email có nút bấm.
+                </p>
               </div>
 
               <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 p-3 text-xs">

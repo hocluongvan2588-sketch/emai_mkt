@@ -11,6 +11,11 @@ import {
   verifyCronSecret,
 } from '@/lib/mailer';
 import { buildFooter, getAppBaseUrl, oneClickUnsubscribeUrl, unsubscribeUrl } from '@/lib/unsubscribe';
+import { buildEmailHtml, buildEmailText } from '@/lib/email-html';
+import { DEFAULT_CTA_TEXT, trackedLinkUrl } from '@/lib/click-tracking';
+
+/** Tên công ty in ở đầu email kiểu "chữ + nút bấm". */
+const BRAND_NAME = process.env.COMPANY_BRAND_NAME || 'Vexim Global';
 
 // Một lượt gửi có thể mất vài chục giây khi nhiều hộp thư cùng gửi
 export const maxDuration = 60;
@@ -67,6 +72,7 @@ interface Account {
   sent_today: number;
   daily_limit: number;
   last_sent_at: Date | null;
+  signature: string | null;
 }
 
 interface DueLead {
@@ -102,6 +108,8 @@ export async function GET(req: NextRequest) {
       end_hour: number;
       target_timezone: string;
       plain_text_only: boolean;
+      cta_text: string | null;
+      cta_url: string | null;
       min_delay_seconds: number;
       max_delay_seconds: number;
     }>("SELECT * FROM public.campaigns WHERE status = 'active' ORDER BY created_at ASC");
@@ -121,7 +129,7 @@ export async function GET(req: NextRequest) {
 
       const accounts = await query<Account>(
         `SELECT sa.id, sa.email, sa.sender_name, sa.smtp_host, sa.smtp_port, sa.smtp_user,
-                sa.smtp_pass_encrypted, sa.sent_today, sa.daily_limit,
+                sa.smtp_pass_encrypted, sa.sent_today, sa.daily_limit, sa.signature,
                 (SELECT max(m.sent_at)
                    FROM public.email_messages m
                    JOIN public.email_threads t ON t.id = m.thread_id
@@ -161,6 +169,7 @@ export async function GET(req: NextRequest) {
            ORDER BY created_at ASC LIMIT 1
          ) t ON true
          WHERE cl.campaign_id = $1 AND cl.is_completed = false AND cl.next_send_at <= now()
+           AND cl.clicked_at IS NULL
          ORDER BY cl.next_send_at ASC
          LIMIT $2`,
         [campaign.id, ready.length * 5]
@@ -204,11 +213,17 @@ export async function GET(req: NextRequest) {
         const account = ready.splice(accIdx, 1)[0];
         usedAccounts.add(account.id);
 
+        // Link riêng của khách này: bấm vào thì hệ thống ghi nhận rồi chuyển sang trang sàn
+        const link = trackedLinkUrl(baseUrl, cl.id);
+        const vars = { link_san: link, Link_San: link };
+
         let subject: string;
         let inReplyTo: string | undefined;
         let references: string[] | undefined;
         if (isFollowUp) {
-          const original = stripReplyPrefix(cl.thread_subject || parseTemplate(step.subject_template, lead));
+          const original = stripReplyPrefix(
+            cl.thread_subject || parseTemplate(step.subject_template, lead, vars)
+          );
           subject = `Re: ${original}`;
           const prev = await query<{ message_id_header: string }>(
             `SELECT message_id_header FROM public.email_messages
@@ -219,13 +234,23 @@ export async function GET(req: NextRequest) {
           references = prev.map((p) => p.message_id_header);
           inReplyTo = references[references.length - 1];
         } else {
-          subject = parseTemplate(step.subject_template, lead);
+          subject = parseTemplate(step.subject_template, lead, vars);
         }
-        const bodyText = parseTemplate(step.body_template, lead);
+        const bodyText = parseTemplate(step.body_template, lead, vars);
 
         // Chân email: địa chỉ công ty + link hủy nhận (bắt buộc theo CAN-SPAM)
         const footer = buildFooter(lead.role_type, unsubscribeUrl(baseUrl, lead.id));
         const oneClick = oneClickUnsubscribeUrl(baseUrl, lead.id);
+
+        // Kiểu "chữ + nút bấm" chỉ dùng cho email mở đầu. Email nhắc là thư trả lời trong
+        // cùng hội thoại nên luôn gửi chữ thường.
+        const withButton = !campaign.plain_text_only && !isFollowUp;
+        const cta = withButton ? { text: campaign.cta_text || DEFAULT_CTA_TEXT, url: link } : null;
+        const signature = account.signature || '';
+        const mailText = buildEmailText({ body: bodyText, cta, signature, footer });
+        const mailHtml = withButton
+          ? buildEmailHtml({ subject, body: bodyText, cta, signature, brand: BRAND_NAME, footer })
+          : undefined;
 
         let messageId: string | null = null;
         try {
@@ -233,8 +258,8 @@ export async function GET(req: NextRequest) {
             from: formatFrom(account),
             to: lead.email,
             subject,
-            text: bodyText + footer.text,
-            html: campaign.plain_text_only ? undefined : bodyText.replace(/\n/g, '<br/>') + footer.html,
+            text: mailText,
+            html: mailHtml,
             inReplyTo,
             references,
             list: { unsubscribe: oneClick },
@@ -277,7 +302,7 @@ export async function GET(req: NextRequest) {
           await query(
             `INSERT INTO public.email_messages (thread_id, message_id_header, direction, body_text, sent_at, status)
              VALUES ($1, $2, 'outbound', $3, now(), 'sent')`,
-            [threadId, messageId, bodyText]
+            [threadId, messageId, buildEmailText({ body: bodyText, cta, signature, footer: { text: '', html: '' } })]
           );
         }
 

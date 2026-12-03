@@ -358,14 +358,37 @@ export default function GuidePage() {
             <p>
               <b>Bước 2. Soạn chuỗi email.</b> Nhập tiêu đề và nội dung cho email mở đầu, sau đó
               soạn các email nhắc. Mặc định có 2 email nhắc (cả chuỗi 3 email), bấm{' '}
-              <b>Thêm email nhắc</b> để thêm, tối đa 3 email nhắc.
+              <b>Thêm email nhắc</b> để thêm, tối đa 3 email nhắc. Khung bên phải hiện email mở đầu
+              đúng như khách nhận, cập nhật ngay khi bạn sửa nội dung.
             </p>
             <ul className="list-disc space-y-1 pl-5">
+              <li>
+                <b>Kiểu email mở đầu</b>: chọn <b>Chữ + nút bấm</b> (mặc định) hoặc <b>Chữ thường</b>.
+                Kiểu Chữ + nút bấm gửi email gọn gàng có tên công ty ở đầu, nội dung chữ, một nút
+                dẫn tới sàn Vexim Trade và chữ ký của hộp thư gửi. Không dùng ảnh nên ít bị lọc vào
+                thư rác. Có thể đổi chữ trên nút và địa chỉ trang đích (mặc định veximtrade.com).
+                Các email nhắc luôn là chữ thường để giống thư trả lời của người thật.
+              </li>
+              <li>
+                <b>Link sàn riêng cho từng khách</b>: biến <Code>{'{{link_san}}'}</Code> được thay bằng
+                một đường dẫn riêng của khách đó. Nút bấm trong email mở đầu đã dùng sẵn đường dẫn
+                này. Trong email nhắc hoặc email kiểu chữ thường, bấm <Code>+ {'{{link_san}}'}</Code>{' '}
+                để chèn.
+              </li>
               <li>
                 <b>Biến cá nhân hóa</b>: bấm các nút <Code>+ {'{{Tên_Công_Ty}}'}</Code>,{' '}
                 <Code>+ {'{{Mã_HS}}'}</Code>, <Code>+ {'{{first_name}}'}</Code> để chèn. Khi gửi,
                 hệ thống thay bằng thông tin thật của từng khách. Ngoài ra còn dùng được{' '}
-                <Code>{'{{Ngành_Hàng}}'}</Code> và <Code>{'{{country}}'}</Code>.
+                <Code>{'{{Ngành_Hàng}}'}</Code> và <Code>{'{{country}}'}</Code>. Khách thiếu thông
+                tin thì email dùng chữ thay thế: với Buyer là &quot;there&quot;, &quot;your
+                company&quot;, &quot;your products&quot;; với Supplier là &quot;anh/chị&quot;,
+                &quot;Quý công ty&quot;, &quot;sản phẩm&quot;.
+              </li>
+              <li>
+                <b>Kiểm tra dữ liệu</b>: khung màu vàng dưới phần soạn thảo cho biết bao nhiêu khách
+                đã chọn đang thiếu thông tin cho các biến đang dùng. Với Buyer, khung này còn báo khách
+                có dữ liệu viết tiếng Việt (ví dụ Ngành hàng ghi &quot;Hạt điều&quot;), vì email tiếng
+                Anh sẽ bị lẫn chữ Việt. Sửa lại trong Danh bạ hoặc bỏ biến đó khỏi mẫu email.
               </li>
               <li>
                 <b>Từ ngữ xoay vòng</b>: viết các phương án trong dấu ngoặc nhọn, cách nhau bằng
@@ -618,6 +641,12 @@ export default function GuidePage() {
               </li>
               <li>Số đã gửi trong ngày tự đặt lại về 0 vào đầu mỗi ngày.</li>
               <li>
+                <b>Chữ ký cuối email</b>: mỗi thẻ có ô chữ ký, bấm <b>Thêm chữ ký</b> hoặc <b>Sửa</b>{' '}
+                để nhập. Nên ghi 2 đến 4 dòng: họ tên, chức danh và công ty, số điện thoại và
+                veximtrade.com. Dòng đầu được in đậm. Chữ ký được gắn vào cuối email chiến dịch và
+                email trả lời từ Hộp thư tập trung.
+              </li>
+              <li>
                 Công tắc của hộp thư đang báo lỗi: bật lại sau khi đã sửa mật khẩu để hệ thống thử gửi
                 lại.
               </li>
@@ -855,6 +884,10 @@ export default function GuidePage() {
                 [
                   'Có nên tăng giới hạn gửi lên cao hơn 30 email/ngày?',
                   'Không nên với hộp thư vệ tinh. Gửi nhiều từ một hộp thư dễ bị đánh dấu thư rác và ảnh hưởng uy tín tên miền. Muốn gửi nhiều hơn thì thêm hộp thư.',
+                ],
+                [
+                  'Cột Bấm link ở danh sách chiến dịch tính thế nào?',
+                  'Mỗi khách có một đường dẫn riêng tới sàn. Khi khách bấm, hệ thống ghi nhận rồi chuyển khách tới trang đích. Khách đã bấm link sẽ không nhận thêm email nhắc, và trong Danh bạ có nhãn Đã bấm link. Lượt bấm trong vòng 1 phút sau khi email được gửi không được tính, vì đó thường là phần mềm quét bảo mật của máy chủ thư chứ không phải người thật.',
                 ],
                 [
                   'Quên mật khẩu đăng nhập thì làm sao?',

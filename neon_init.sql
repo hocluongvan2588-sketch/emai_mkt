@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS public.sending_accounts (
   health_score integer NOT NULL DEFAULT 100 CHECK (health_score >= 0 AND health_score <= 100),
   status account_status NOT NULL DEFAULT 'active',
   last_error text,
+  signature text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS public.leads (
   product_category text DEFAULT '',
   customs_note text DEFAULT '',
   status lead_status NOT NULL DEFAULT 'new',
+  last_clicked_at timestamptz,
   tags text[] NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -104,6 +106,8 @@ CREATE TABLE IF NOT EXISTS public.campaigns (
   max_delay_seconds integer NOT NULL DEFAULT 600,
   stop_on_reply boolean NOT NULL DEFAULT true,
   plain_text_only boolean NOT NULL DEFAULT true,
+  cta_text text,
+  cta_url text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -129,6 +133,8 @@ CREATE TABLE IF NOT EXISTS public.campaign_leads (
   next_send_at timestamptz DEFAULT now(),
   is_completed boolean NOT NULL DEFAULT false,
   stopped_reason text,
+  clicked_at timestamptz,
+  click_count integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (campaign_id, lead_id)
 );

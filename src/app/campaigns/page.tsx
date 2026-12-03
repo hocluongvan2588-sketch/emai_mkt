@@ -17,12 +17,16 @@ import {
   UserPlus,
   AlertTriangle,
   Loader2,
+  MousePointerClick,
 } from 'lucide-react';
 import { Campaign, Lead, SendingAccount } from '@/lib/types';
 import { parseTemplate } from '@/lib/spintax';
 import { LeadPicker } from '@/components/campaigns/LeadPicker';
 import { AddLeadsToCampaignModal } from '@/components/campaigns/AddLeadsToCampaignModal';
 import { ImportLeadsModal } from '@/components/leads/ImportLeadsModal';
+import { EmailPreview } from '@/components/campaigns/EmailPreview';
+import { DEFAULT_CTA_URL, normalizeCtaUrl } from '@/lib/cta';
+import { checkTemplates } from '@/lib/template-check';
 
 interface FollowUp {
   /** Số ngày chờ sau email trước đó */
@@ -32,8 +36,10 @@ interface FollowUp {
 
 const MAX_FOLLOW_UPS = 3;
 
+type Target = 'buyer' | 'supplier';
+
 // Nội dung gợi ý cho từng email nhắc: nhắc lại, thêm thông tin, rồi email chào kết thúc
-const FOLLOW_UP_DEFAULTS: FollowUp[] = [
+const FOLLOW_UP_DEFAULTS_VI: FollowUp[] = [
   {
     delay: 3,
     body: '{Chào|Gửi} {{first_name}},\n\nTôi xin phép nhắc lại email trước về nguồn hàng mã HS {{Mã_HS}} cho {{Tên_Công_Ty}}.',
@@ -47,6 +53,44 @@ const FOLLOW_UP_DEFAULTS: FollowUp[] = [
     body: '{Chào|Gửi} {{first_name}},\n\nCó lẽ thời điểm này chưa phù hợp với {{Tên_Công_Ty}}, nên đây là email cuối tôi gửi về chủ đề này. Khi cần nguồn hàng mã HS {{Mã_HS}}, anh/chị chỉ cần trả lời email này.',
   },
 ];
+
+// Buyer quốc tế nhận email tiếng Anh. Mẫu không dùng Ngành hàng vì dữ liệu ngành hàng
+// trong danh bạ thường ghi tiếng Việt.
+const FOLLOW_UP_DEFAULTS_EN: FollowUp[] = [
+  {
+    delay: 3,
+    body: '{Hi|Hello} {{first_name}},\n\nJust bringing this back to the top of your inbox. If Vietnamese suppliers are on your list this season, the verified factory list is here: {{link_san}}',
+  },
+  {
+    delay: 4,
+    body: '{Hi|Hello} {{first_name}},\n\nIf it helps, I can send FOB price ranges and capability profiles for 2-3 factories that match what {{Tên_Công_Ty}} buys. Just reply with the product and volume.',
+  },
+  {
+    delay: 7,
+    body: '{Hi|Hello} {{first_name}},\n\nI will not keep filling your inbox, so this is my last note on this. If you need Vietnamese suppliers later, simply reply to this email.',
+  },
+];
+
+const TEMPLATES: Record<
+  Target,
+  { subject: string; body: string; ctaText: string; followUps: FollowUp[] }
+> = {
+  buyer: {
+    subject: 'Verified Vietnamese suppliers for {{Tên_Công_Ty}}',
+    body: '{Hi|Hello} {{first_name}},\n\nI came across {{Tên_Công_Ty}} while looking at importers sourcing from Southeast Asia. We run Vexim Trade, a B2B platform listing verified Vietnamese factories with FOB price ranges, production capacity and export documents you can review before contacting them.\n\nIf you are reviewing suppliers for the coming season, the list is linked below. No account is needed to browse.',
+    ctaText: 'View suppliers on Vexim Trade',
+    followUps: FOLLOW_UP_DEFAULTS_EN,
+  },
+  supplier: {
+    subject: 'Đưa {{Ngành_Hàng}} của {{Tên_Công_Ty}} tới buyer quốc tế',
+    body: '{Chào|Xin chào} {{first_name}},\n\nVexim Trade là sàn B2B kết nối nhà máy Việt Nam với buyer nhập khẩu ở Mỹ, châu Âu và Trung Đông. Buyer trên sàn đang tìm nguồn hàng {{Ngành_Hàng}}, mã HS {{Mã_HS}}.\n\nĐăng gian hàng miễn phí, buyer xem được năng lực và giá FOB của {{Tên_Công_Ty}} rồi liên hệ trực tiếp.',
+    ctaText: 'Xem Vexim Trade',
+    followUps: FOLLOW_UP_DEFAULTS_VI,
+  },
+};
+
+const sameFollowUps = (a: FollowUp[], b: FollowUp[]) =>
+  a.every((f) => b.some((d) => d.body === f.body));
 
 const STEPS = [
   { num: 1, title: 'Chọn tệp khách hàng', icon: Users },
@@ -139,32 +183,51 @@ export default function CampaignsPage() {
 
   // Wizard State
   const [name, setName] = useState('');
-  const [targetType, setTargetType] = useState<'buyer' | 'supplier'>('buyer');
+  const [targetType, setTargetType] = useState<Target>('buyer');
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set());
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
 
-  const changeTarget = (next: 'buyer' | 'supplier') => {
+  const [subject1, setSubject1] = useState(TEMPLATES.buyer.subject);
+  const [body1, setBody1] = useState(TEMPLATES.buyer.body);
+  const [followUps, setFollowUps] = useState<FollowUp[]>(() =>
+    TEMPLATES.buyer.followUps.slice(0, 2).map((f) => ({ ...f }))
+  );
+  // Email mở đầu kiểu "chữ + nút bấm" dẫn tới trang sàn, hoặc chữ thường
+  const [emailFormat, setEmailFormat] = useState<'button' | 'plain'>('button');
+  const [ctaText, setCtaText] = useState(TEMPLATES.buyer.ctaText);
+  const [ctaUrl, setCtaUrl] = useState(DEFAULT_CTA_URL);
+  const ctaUrlValid = Boolean(normalizeCtaUrl(ctaUrl));
+
+  const changeTarget = (next: Target) => {
     if (next === targetType) return;
+    const prev = TEMPLATES[targetType];
+    const to = TEMPLATES[next];
+    // Mẫu chưa sửa thì đổi sang mẫu của đối tượng mới (tiếng Anh cho Buyer, tiếng Việt cho Supplier)
+    if (subject1 === prev.subject) setSubject1(to.subject);
+    if (body1 === prev.body) setBody1(to.body);
+    if (ctaText === prev.ctaText) setCtaText(to.ctaText);
+    if (sameFollowUps(followUps, prev.followUps)) {
+      setFollowUps(
+        followUps.map((f) => ({ ...(to.followUps[prev.followUps.findIndex((d) => d.body === f.body)] || f) }))
+      );
+    }
     setTargetType(next);
     setSelectedLeadIds(new Set()); // khách đã chọn thuộc đối tượng cũ
   };
-  const [subject1, setSubject1] = useState(
-    '{Nguồn cung|Nhà máy} {{product_category}} đạt chuẩn FDA cho {{Tên_Công_Ty}}'
-  );
-  const [body1, setBody1] = useState(
-    '{Chào|Xin chào} {{first_name}},\n\nTôi thấy {{Tên_Công_Ty}} đang nhập khẩu mã HS {{Mã_HS}}. Hiện Vexim có sẵn danh sách nhà máy Việt Nam đạt chuẩn FDA/FSC với giá FOB tối ưu.\n\nAnh/chị có muốn nhận báo giá mẫu tuần này không?'
-  );
-  const [followUps, setFollowUps] = useState<FollowUp[]>(() =>
-    FOLLOW_UP_DEFAULTS.slice(0, 2).map((f) => ({ ...f }))
-  );
   const updateFollowUp = (idx: number, patch: Partial<FollowUp>) =>
     setFollowUps((prev) => prev.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
   const addFollowUp = () =>
     setFollowUps((prev) =>
       prev.length >= MAX_FOLLOW_UPS
         ? prev
-        : [...prev, { ...(FOLLOW_UP_DEFAULTS[prev.length] || FOLLOW_UP_DEFAULTS[2]) }]
+        : [
+            ...prev,
+            {
+              ...(TEMPLATES[targetType].followUps.find((d) => !prev.some((f) => f.body === d.body)) ||
+                TEMPLATES[targetType].followUps[2]),
+            },
+          ]
     );
   const removeFollowUp = (idx: number) =>
     setFollowUps((prev) => prev.filter((_, i) => i !== idx));
@@ -185,6 +248,26 @@ export default function CampaignsPage() {
   const satelliteAccounts = accounts.filter(
     (a) => a.account_type === 'outreach_satellite'
   );
+
+  // React Compiler tự ghi nhớ các giá trị tính toán dưới đây
+  const selectedLeads = leads.filter((l) => selectedLeadIds.has(l.id));
+  const previewLead = selectedLeads[0] ||
+    leads.find((l) => l.role_type === targetType) || {
+      first_name: targetType === 'buyer' ? 'Michael' : 'An',
+      company_name: targetType === 'buyer' ? 'Pacific Foods Import LLC' : 'Công ty TNHH Mẫu',
+      role_type: targetType,
+    };
+  const previewAccount =
+    satelliteAccounts.find((a) => selectedAccounts.includes(a.id)) ||
+    satelliteAccounts.find((a) => a.signature) ||
+    satelliteAccounts[0];
+  const templateWarnings = checkTemplates({
+    templates: [subject1, body1, ...followUps.map((f) => f.body)],
+    leads: selectedLeads,
+    targetType,
+    needsLink: emailFormat === 'plain',
+    openingBody: body1,
+  });
 
   const handlePreviewSpintax = () => {
     const sampleLead = leads.find((l) => l.role_type === targetType) || leads[0] || {
@@ -219,6 +302,9 @@ export default function CampaignsPage() {
       body: JSON.stringify({
         name,
         target_type: targetType,
+        email_format: emailFormat,
+        cta_text: ctaText,
+        cta_url: ctaUrl,
         sending_account_ids: selectedAccounts,
         start_hour: startHour,
         end_hour: endHour,
@@ -283,6 +369,7 @@ export default function CampaignsPage() {
   if (!name.trim()) missing.push('Đặt tên chiến dịch (bước 1)');
   if (selectedLeadIds.size === 0) missing.push('Chọn ít nhất một khách hàng (bước 1)');
   if (!subject1.trim() || !body1.trim()) missing.push('Nhập tiêu đề và nội dung email mở đầu (bước 2)');
+  if (emailFormat === 'button' && !ctaUrlValid) missing.push('Nhập đúng địa chỉ trang sàn cho nút bấm (bước 2)');
   if (selectedAccounts.length === 0) missing.push('Chọn ít nhất một hộp thư gửi (bước 3)');
 
   return (
@@ -413,12 +500,77 @@ export default function CampaignsPage() {
           {wizardStep === 2 && (
             <div className="space-y-5">
               <div className="rounded-xl border border-slate-200 p-4">
+                <div className="text-xs font-bold text-slate-700 uppercase">Kiểu email mở đầu</div>
+                <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {(
+                    [
+                      [
+                        'button',
+                        'Chữ + nút bấm (khuyên dùng)',
+                        'Chữ là chính, một nút dẫn tới trang sàn, có chữ ký. Không dùng ảnh nên vẫn vào hộp thư chính.',
+                      ],
+                      [
+                        'plain',
+                        'Chữ thường',
+                        'Giống thư viết tay. Chèn link sàn vào nội dung bằng nút + {{link_san}}.',
+                      ],
+                    ] as const
+                  ).map(([val, label, desc]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setEmailFormat(val)}
+                      className={`rounded-xl border p-3 text-left ${
+                        emailFormat === val
+                          ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-600'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-sm font-semibold text-slate-900">{label}</div>
+                      <div className="mt-0.5 text-xs text-slate-500">{desc}</div>
+                    </button>
+                  ))}
+                </div>
+                {emailFormat === 'button' && (
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Chữ trên nút
+                      <input
+                        value={ctaText}
+                        onChange={(e) => setCtaText(e.target.value)}
+                        maxLength={80}
+                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal focus:border-blue-500 focus:outline-none"
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Trang sàn khi bấm nút
+                      <input
+                        value={ctaUrl}
+                        onChange={(e) => setCtaUrl(e.target.value)}
+                        placeholder="https://veximtrade.com"
+                        className={`mt-1 w-full rounded-xl border px-3 py-2 text-sm font-normal focus:outline-none ${
+                          ctaUrlValid
+                            ? 'border-slate-200 focus:border-blue-500'
+                            : 'border-rose-300 focus:border-rose-500'
+                        }`}
+                      />
+                    </label>
+                    <p className="text-[11px] text-slate-500 sm:col-span-2">
+                      Mỗi khách nhận một link riêng. Khi khách bấm, hệ thống ghi nhận rồi chuyển sang trang sàn,
+                      và khách đó thôi nhận email nhắc. Email nhắc luôn gửi dạng chữ thường.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 p-4">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-xs font-bold text-blue-700 uppercase">
                     Ngày 1: Email mở đầu
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {['{{Tên_Công_Ty}}', '{{Mã_HS}}', '{{first_name}}'].map((v) => (
+                    {['{{first_name}}', '{{Tên_Công_Ty}}', '{{Ngành_Hàng}}', '{{Mã_HS}}', '{{link_san}}'].map((v) => (
                       <button
                         key={v}
                         type="button"
@@ -437,7 +589,7 @@ export default function CampaignsPage() {
                   className="mb-2.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
                 />
                 <textarea
-                  rows={4}
+                  rows={9}
                   value={body1}
                   onChange={(e) => setBody1(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
@@ -464,6 +616,43 @@ export default function CampaignsPage() {
                   </div>
                 )}
               </div>
+
+              <div>
+                <div className="mb-1.5 text-xs font-semibold text-slate-700">
+                  Xem trước email mở đầu{previewLead.email ? ` gửi ${previewLead.email}` : ''}
+                </div>
+                <EmailPreview
+                  subject={subject1}
+                  body={body1}
+                  withButton={emailFormat === 'button'}
+                  ctaText={ctaText}
+                  signature={previewAccount?.signature || ''}
+                  lead={previewLead}
+                  senderName={previewAccount?.sender_name || 'Người gửi'}
+                  senderEmail={previewAccount?.email || ''}
+                />
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  {previewAccount?.signature
+                    ? `Chữ ký lấy từ hộp thư ${previewAccount.email}.`
+                    : 'Chưa có chữ ký. Thêm chữ ký cho hộp thư gửi ở trang Hộp thư gửi.'}{' '}
+                  Từ ngữ xoay vòng {'{A|B}'} đổi ngẫu nhiên mỗi lần nội dung thay đổi.
+                </p>
+              </div>
+              </div>
+
+              {templateWarnings.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                  <div className="mb-1 flex items-center gap-1.5 font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Kiểm tra dữ liệu của {selectedLeads.length} khách đã chọn
+                  </div>
+                  <ul className="list-disc space-y-0.5 pl-5">
+                    {templateWarnings.map((w) => (
+                      <li key={w.key}>{w.text}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {followUps.map((f, idx) => (
                 <div key={idx} className="rounded-xl border border-slate-200 p-4">
@@ -672,8 +861,10 @@ export default function CampaignsPage() {
                   </div>
                 </div>
                 <div className="rounded-xl bg-white p-3.5 shadow-xs">
-                  <div className="text-xs text-slate-500">Tự động dừng khi có Reply</div>
-                  <div className="mt-1 text-lg font-bold text-blue-600">Đang bật</div>
+                  <div className="text-xs text-slate-500">Email mở đầu</div>
+                  <div className="mt-1 text-lg font-bold text-blue-600">
+                    {emailFormat === 'button' ? 'Chữ + nút bấm' : 'Chữ thường'}
+                  </div>
                 </div>
               </div>
 
@@ -783,6 +974,20 @@ export default function CampaignsPage() {
                     {camp.sent_count || 0} / {camp.leads_count || 0}
                   </div>
                 </div>
+                {!camp.plain_text_only && (
+                  <div className="text-center">
+                    <div className="inline-flex items-center gap-1 text-xs text-slate-500">
+                      <MousePointerClick className="h-3 w-3" /> Bấm link
+                    </div>
+                    <div className="text-base font-bold text-blue-600">
+                      {camp.clicked_count || 0} (
+                      {camp.sent_count
+                        ? (((camp.clicked_count || 0) / camp.sent_count) * 100).toFixed(1)
+                        : '0.0'}
+                      %)
+                    </div>
+                  </div>
+                )}
                 <div className="text-center">
                   <div className="text-xs text-slate-500">Phản hồi</div>
                   <div className="text-base font-bold text-emerald-600">
