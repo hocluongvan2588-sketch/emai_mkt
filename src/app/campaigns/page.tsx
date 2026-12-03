@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Plus,
+  Trash2,
   Play,
   Pause,
   Users,
@@ -22,6 +23,30 @@ import { parseTemplate } from '@/lib/spintax';
 import { LeadPicker } from '@/components/campaigns/LeadPicker';
 import { AddLeadsToCampaignModal } from '@/components/campaigns/AddLeadsToCampaignModal';
 import { ImportLeadsModal } from '@/components/leads/ImportLeadsModal';
+
+interface FollowUp {
+  /** Số ngày chờ sau email trước đó */
+  delay: number;
+  body: string;
+}
+
+const MAX_FOLLOW_UPS = 3;
+
+// Nội dung gợi ý cho từng email nhắc: nhắc lại, thêm thông tin, rồi email chào kết thúc
+const FOLLOW_UP_DEFAULTS: FollowUp[] = [
+  {
+    delay: 3,
+    body: '{Chào|Gửi} {{first_name}},\n\nTôi xin phép nhắc lại email trước về nguồn hàng mã HS {{Mã_HS}} cho {{Tên_Công_Ty}}.',
+  },
+  {
+    delay: 4,
+    body: '{Chào|Gửi} {{first_name}},\n\nNếu tiện, tôi gửi anh/chị bảng giá FOB tham khảo và hồ sơ năng lực của 2-3 nhà máy phù hợp với {{product_category}}. Anh/chị chỉ cần trả lời "Có".',
+  },
+  {
+    delay: 7,
+    body: '{Chào|Gửi} {{first_name}},\n\nCó lẽ thời điểm này chưa phù hợp với {{Tên_Công_Ty}}, nên đây là email cuối tôi gửi về chủ đề này. Khi cần nguồn hàng mã HS {{Mã_HS}}, anh/chị chỉ cần trả lời email này.',
+  },
+];
 
 const STEPS = [
   { num: 1, title: 'Chọn tệp khách hàng', icon: Users },
@@ -130,9 +155,24 @@ export default function CampaignsPage() {
   const [body1, setBody1] = useState(
     '{Chào|Xin chào} {{first_name}},\n\nTôi thấy {{Tên_Công_Ty}} đang nhập khẩu mã HS {{Mã_HS}}. Hiện Vexim có sẵn danh sách nhà máy Việt Nam đạt chuẩn FDA/FSC với giá FOB tối ưu.\n\nAnh/chị có muốn nhận báo giá mẫu tuần này không?'
   );
-  const [delayDays2, setDelayDays2] = useState(3);
-  const [body2, setBody2] = useState(
-    '{Chào|Gửi} {{first_name}},\n\nTôi xin phép nhắc lại email trước về nguồn hàng mã HS {{Mã_HS}} cho {{Tên_Công_Ty}}.'
+  const [followUps, setFollowUps] = useState<FollowUp[]>(() =>
+    FOLLOW_UP_DEFAULTS.slice(0, 2).map((f) => ({ ...f }))
+  );
+  const updateFollowUp = (idx: number, patch: Partial<FollowUp>) =>
+    setFollowUps((prev) => prev.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
+  const addFollowUp = () =>
+    setFollowUps((prev) =>
+      prev.length >= MAX_FOLLOW_UPS
+        ? prev
+        : [...prev, { ...(FOLLOW_UP_DEFAULTS[prev.length] || FOLLOW_UP_DEFAULTS[2]) }]
+    );
+  const removeFollowUp = (idx: number) =>
+    setFollowUps((prev) => prev.filter((_, i) => i !== idx));
+  const activeFollowUps = followUps.filter((f) => f.body.trim());
+  // Ngày gửi của từng email tính từ ngày gửi email mở đầu (ngày 1)
+  const sendDays = activeFollowUps.reduce<number[]>(
+    (days, f) => [...days, days[days.length - 1] + Math.max(1, f.delay || 1)],
+    [1]
   );
   const [spintaxPreview, setSpintaxPreview] = useState<{ subject: string; body: string } | null>(
     null
@@ -188,7 +228,12 @@ export default function CampaignsPage() {
         lead_ids: Array.from(selectedLeadIds),
         steps: [
           { step_order: 1, delay_days: 0, subject_template: subject1, body_template: body1 },
-          { step_order: 2, delay_days: delayDays2, subject_template: '', body_template: body2 },
+          ...activeFollowUps.map((f, i) => ({
+            step_order: i + 2,
+            delay_days: Math.max(1, f.delay || 1),
+            subject_template: '',
+            body_template: f.body,
+          })),
         ],
       }),
     });
@@ -420,32 +465,70 @@ export default function CampaignsPage() {
                 )}
               </div>
 
-              <div className="rounded-xl border border-slate-200 p-4">
-                <div className="mb-3 flex items-center gap-3">
-                  <span className="text-xs font-bold text-slate-700 uppercase">
-                    Bước 2: Email nhắc lần 1
-                  </span>
-                  <span className="text-xs text-slate-500">Chờ</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={14}
-                    value={delayDays2}
-                    onChange={(e) => setDelayDays2(Number(e.target.value))}
-                    className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xs font-semibold"
+              {followUps.map((f, idx) => (
+                <div key={idx} className="rounded-xl border border-slate-200 p-4">
+                  <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span className="text-xs font-bold text-slate-700 uppercase">
+                      Email nhắc lần {idx + 1}
+                    </span>
+                    <span className="text-xs text-slate-500">Chờ</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={f.delay}
+                      onChange={(e) => updateFollowUp(idx, { delay: Number(e.target.value) })}
+                      className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xs font-semibold"
+                      aria-label={`Số ngày chờ trước email nhắc lần ${idx + 1}`}
+                    />
+                    <span className="text-xs text-slate-500">
+                      ngày sau {idx === 0 ? 'email mở đầu' : `email nhắc lần ${idx}`}
+                    </span>
+                    {f.body.trim() && (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                        Gửi ngày {sendDays[activeFollowUps.indexOf(f) + 1]}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeFollowUp(idx)}
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Bỏ email này
+                    </button>
+                  </div>
+                  {idx === 0 && (
+                    <div className="mb-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      Tiêu đề: <b>Re: (tiêu đề email mở đầu)</b>. Các email nhắc được gửi trả lời nối
+                      tiếp vào email đầu, từ cùng hộp thư, nên khách thấy chung một cuộc hội thoại.
+                      Khách trả lời thì các email nhắc còn lại tự dừng.
+                    </div>
+                  )}
+                  <textarea
+                    rows={4}
+                    value={f.body}
+                    onChange={(e) => updateFollowUp(idx, { body: e.target.value })}
+                    placeholder="Để trống thì email nhắc này không được gửi"
+                    className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
                   />
-                  <span className="text-xs text-slate-500">ngày sau Email 1</span>
                 </div>
-                <div className="mb-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                  Tiêu đề: <b>Re: (tiêu đề email mở đầu)</b>. Email nhắc được gửi trả lời nối tiếp vào email
-                  đầu, từ cùng hộp thư, nên khách thấy chung một cuộc hội thoại.
-                </div>
-                <textarea
-                  rows={2}
-                  value={body2}
-                  onChange={(e) => setBody2(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
-                />
+              ))}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={addFollowUp}
+                  disabled={followUps.length >= MAX_FOLLOW_UPS}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Thêm email nhắc
+                </button>
+                <span className="text-xs text-slate-500">
+                  Chuỗi {sendDays.length} email, gửi vào ngày {sendDays.join(', ')}. Nên dùng 3 email,
+                  tối đa {MAX_FOLLOW_UPS + 1}.
+                </span>
               </div>
             </div>
           )}
@@ -567,7 +650,7 @@ export default function CampaignsPage() {
                 <div className="rounded-xl bg-white p-3.5 shadow-xs">
                   <div className="text-xs text-slate-500">Số email trong chuỗi</div>
                   <div className="mt-1 text-lg font-bold text-slate-900">
-                    {body2.trim() ? 2 : 1} email / khách
+                    {sendDays.length} email / khách
                   </div>
                 </div>
                 <div className="rounded-xl bg-white p-3.5 shadow-xs">

@@ -1,7 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, Filter, Building2, Plus, Upload, CheckCircle2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  Search,
+  Filter,
+  Building2,
+  Plus,
+  Upload,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { Lead, LeadStatus } from '@/lib/types';
 import { AddLeadModal } from '@/components/leads/AddLeadModal';
 import { ImportLeadsModal } from '@/components/leads/ImportLeadsModal';
@@ -16,51 +25,118 @@ const STATUS_BADGE: Record<LeadStatus, { label: string; className: string }> = {
   unsubscribed: { label: 'Hủy nhận', className: 'bg-slate-200 text-slate-600' },
 };
 
+const PAGE_SIZES = [25, 50, 100];
+const PAGE_SIZE_KEY = 'leads_page_size';
+
+function readPageSize(): number {
+  try {
+    const v = Number(localStorage.getItem(PAGE_SIZE_KEY));
+    return PAGE_SIZES.includes(v) ? v : 50;
+  } catch {
+    return 50;
+  }
+}
+
+function subscribeStorage(cb: () => void) {
+  window.addEventListener('storage', cb);
+  return () => window.removeEventListener('storage', cb);
+}
+
+/** Danh sách số trang hiển thị: 1 … 4 5 6 … 20 */
+function pageList(current: number, last: number): (number | '…')[] {
+  if (last <= 7) return Array.from({ length: last }, (_, i) => i + 1);
+  const pages = new Set([1, last, current - 1, current, current + 1]);
+  const sorted = [...pages].filter((n) => n >= 1 && n <= last).sort((a, b) => a - b);
+  const out: (number | '…')[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push('…');
+    out.push(n);
+  });
+  return out;
+}
+
 export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'buyer' | 'supplier'>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  // Số dòng mỗi trang: lấy lựa chọn đã lưu trên trình duyệt, chọn mới thì ghi đè
+  const savedPageSize = useSyncExternalStore(subscribeStorage, readPageSize, () => 50);
+  const [chosenPageSize, setChosenPageSize] = useState<number | null>(null);
+  const pageSize = chosenPageSize ?? savedPageSize;
+  const [total, setTotal] = useState(0);
+  const [totalAll, setTotalAll] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const loadLeads = useCallback(() => {
-    return fetch('/api/leads')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data.leads)) setLeads(data.leads);
-      })
-      .catch(console.error)
-      .finally(() => setLoaded(true));
-  }, []);
+  // Gõ tìm kiếm: đợi ngừng gõ 300ms rồi mới tải, và quay về trang 1
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const requestKey = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (query) params.set('q', query);
+    if (roleFilter !== 'all') params.set('role', roleFilter);
+    if (statusFilter !== 'all') params.set('status', statusFilter);
+    return params.toString() + '#' + reloadKey;
+  }, [page, pageSize, query, roleFilter, statusFilter, reloadKey]);
+  const loading = loadedKey !== requestKey;
 
   useEffect(() => {
-    loadLeads();
-  }, [loadLeads]);
+    let cancelled = false;
+    fetch('/api/leads?' + requestKey.split('#')[0])
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled || !Array.isArray(data.leads)) return;
+        setLeads(data.leads);
+        setTotal(data.total || 0);
+        setTotalAll(data.total_all || 0);
+        if (data.page && data.page !== page) setPage(data.page);
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (cancelled) return;
+        setLoadedKey(requestKey);
+        setLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // page đọc trong callback chỉ để so với trang máy chủ trả về
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const loadLeads = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  const changePageSize = (size: number) => {
+    setChosenPageSize(size);
+    setPage(1);
+    try {
+      localStorage.setItem(PAGE_SIZE_KEY, String(size));
+    } catch {
+      // trình duyệt chặn lưu trữ: chỉ áp dụng cho lần xem này
+    }
+  };
+
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
   };
-
-  const filteredLeads = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    return leads.filter((lead) => {
-      if (roleFilter !== 'all' && lead.role_type !== roleFilter) return false;
-      if (statusFilter !== 'all' && lead.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        (lead.company_name || '').toLowerCase().includes(q) ||
-        lead.email.toLowerCase().includes(q) ||
-        (lead.first_name || '').toLowerCase().includes(q) ||
-        (lead.last_name || '').toLowerCase().includes(q) ||
-        (lead.hs_code || '').toLowerCase().includes(q) ||
-        (lead.product_category || '').toLowerCase().includes(q)
-      );
-    });
-  }, [leads, search, roleFilter, statusFilter]);
 
   return (
     <div className="space-y-6">
@@ -105,7 +181,7 @@ export default function LeadsPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo tên công ty, email, mã HS, ngành hàng..."
+            placeholder="Tìm theo tên công ty, email, mã HS, ngành hàng, ghi chú..."
             className="w-full rounded-xl border border-slate-200 py-2 pr-4 pl-10 text-sm focus:border-blue-500 focus:outline-none"
           />
         </div>
@@ -117,7 +193,10 @@ export default function LeadsPage() {
           </div>
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value as 'all' | 'buyer' | 'supplier')}
+            onChange={(e) => {
+              setRoleFilter(e.target.value as 'all' | 'buyer' | 'supplier');
+              setPage(1);
+            }}
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
           >
             <option value="all">Tất cả vai trò</option>
@@ -127,7 +206,10 @@ export default function LeadsPage() {
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
           >
             <option value="all">Tất cả trạng thái</option>
@@ -155,7 +237,7 @@ export default function LeadsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredLeads.map((lead) => {
+              {leads.map((lead) => {
                 const badge = STATUS_BADGE[lead.status] || STATUS_BADGE.new;
                 const isBuyer = lead.role_type === 'buyer';
                 return (
@@ -168,7 +250,9 @@ export default function LeadsPage() {
                         <div>
                           <div className="font-semibold text-slate-900">{lead.company_name}</div>
                           <div className="text-xs text-slate-500">
-                            {lead.first_name} {lead.last_name} · {lead.email}
+                            {[[lead.first_name, lead.last_name].filter(Boolean).join(' '), lead.email]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </div>
                         </div>
                       </div>
@@ -185,9 +269,11 @@ export default function LeadsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-4">
-                      <div className="font-mono text-xs font-semibold text-slate-800">
-                        HS {lead.hs_code}
-                      </div>
+                      {lead.hs_code && (
+                        <div className="font-mono text-xs font-semibold text-slate-800">
+                          HS {lead.hs_code}
+                        </div>
+                      )}
                       <div className="text-xs text-slate-500">{lead.product_category}</div>
                     </td>
                     <td className="max-w-xs px-4 py-4 text-xs text-slate-600">
@@ -206,9 +292,9 @@ export default function LeadsPage() {
             </tbody>
           </table>
         </div>
-        {loaded && filteredLeads.length === 0 && (
+        {loaded && leads.length === 0 && (
           <div className="px-5 py-12 text-center">
-            {leads.length === 0 ? (
+            {totalAll === 0 ? (
               <>
                 <div className="text-sm font-semibold text-slate-700">Danh bạ chưa có khách hàng nào</div>
                 <p className="mt-1 text-xs text-slate-500">
@@ -236,9 +322,70 @@ export default function LeadsPage() {
             )}
           </div>
         )}
-        {leads.length > 0 && (
-          <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-            Hiển thị {filteredLeads.length.toLocaleString('vi-VN')} / {leads.length.toLocaleString('vi-VN')} khách hàng
+        {total > 0 && (
+          <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Hiển thị {from.toLocaleString('vi-VN')}–{to.toLocaleString('vi-VN')} /{' '}
+                {total.toLocaleString('vi-VN')} khách hàng
+                {total !== totalAll && ` (danh bạ có ${totalAll.toLocaleString('vi-VN')})`}
+              </span>
+              <label className="flex items-center gap-1.5">
+                Mỗi trang
+                <select
+                  value={pageSize}
+                  onChange={(e) => changePageSize(Number(e.target.value))}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
+                >
+                  {PAGE_SIZES.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {lastPage > 1 && (
+              <nav className="flex items-center gap-1" aria-label="Phân trang">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1 || loading}
+                  className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                  aria-label="Trang trước"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                {pageList(page, lastPage).map((n, i) =>
+                  n === '…' ? (
+                    <span key={`gap-${i}`} className="px-1 text-slate-400">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={n}
+                      onClick={() => setPage(n)}
+                      disabled={loading}
+                      aria-current={n === page ? 'page' : undefined}
+                      className={`min-w-[30px] rounded-lg border px-2 py-1 font-semibold ${
+                        n === page
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  )
+                )}
+                <button
+                  onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+                  disabled={page >= lastPage || loading}
+                  className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                  aria-label="Trang sau"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </nav>
+            )}
           </div>
         )}
       </div>
@@ -247,7 +394,7 @@ export default function LeadsPage() {
         <AddLeadModal
           onClose={() => setShowAdd(false)}
           onCreated={(lead) => {
-            setLeads((prev) => [lead, ...prev]);
+            loadLeads();
             setShowAdd(false);
             showToast(`Đã thêm ${lead.email} vào danh bạ`);
           }}
