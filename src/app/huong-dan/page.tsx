@@ -343,7 +343,7 @@ export default function GuidePage() {
                 đổi ô bên cạnh sang &quot;Tất cả khách còn gửi được&quot;.
               </li>
               <li>
-                Có danh sách mới thì bấm <b>Import CSV</b> ngay tại đây. Khách trong file được lưu vào
+                Có danh sách mới thì bấm <b>Import CSV/Excel</b> ngay tại đây. Khách trong file được lưu vào
                 Danh bạ và tự động được chọn cho chiến dịch.
               </li>
               <li>Khách có trạng thái Lỗi mail hoặc Hủy nhận không hiện trong danh sách này.</li>
@@ -439,7 +439,7 @@ export default function GuidePage() {
                 <>
                   Ở danh sách chiến dịch, bấm <b>Thêm khách</b> trên chiến dịch cần bổ sung.
                 </>,
-                'Chọn khách giống như bước 1 khi tạo chiến dịch, hoặc bấm Import CSV để nạp danh sách mới.',
+                'Chọn khách giống như bước 1 khi tạo chiến dịch, hoặc bấm Import CSV/Excel để nạp danh sách mới.',
                 <>
                   Bấm <b>Thêm ... khách hàng</b>. Khách đã có trong chiến dịch sẽ được bỏ qua, khách
                   mới nhận email mở đầu ở lượt gửi kế tiếp.
@@ -486,13 +486,13 @@ export default function GuidePage() {
             />
             <p>Nếu email đã có trong danh bạ, hệ thống báo lỗi và không tạo bản ghi thứ hai.</p>
 
-            <p className="font-semibold text-slate-900">Import danh sách từ file CSV</p>
+            <p className="font-semibold text-slate-900">Import danh sách từ file CSV hoặc Excel</p>
             <Steps
               items={[
                 <>
-                  Bấm <b>Import CSV</b>. Lần đầu nên bấm <b>Tải file mẫu</b> để xem đúng định dạng.
+                  Bấm <b>Import CSV/Excel</b>. Lần đầu nên bấm <b>Tải file mẫu</b> để xem đúng định dạng.
                 </>,
-                'Kéo thả file vào khung hoặc bấm vào khung để chọn file.',
+                'Kéo thả file (.csv, .xlsx, .xls) vào khung hoặc bấm vào khung để chọn file.',
                 'Kiểm tra phần xem trước: số dòng hợp lệ, số dòng sai email, số dòng trùng. Các dòng lỗi được tô đỏ và sẽ không được lưu.',
                 'Nếu tên cột trong file khác với mẫu, chọn lại ở phần "Ghép cột" cho đúng trường. Cột nào không cần thì để "Bỏ qua".',
                 'Chọn vai trò áp dụng cho các dòng không ghi vai trò, và cách xử lý khi email đã có trong danh bạ.',
@@ -516,10 +516,11 @@ export default function GuidePage() {
               alt="Kết quả import"
               caption="Hình 17. Kết quả sau khi import"
             />
-            <p>Một số điểm cần biết về file CSV:</p>
+            <p>Một số điểm cần biết về file import:</p>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                Dòng đầu tiên là tên cột. Chỉ cột <b>email</b> là bắt buộc. Tên cột viết tiếng Việt
+                Dòng tên cột nằm trong 10 dòng đầu, dòng tiêu đề phía trên được bỏ qua. Chỉ cột{' '}
+                <b>email</b> là bắt buộc. Tên cột viết tiếng Việt
                 có dấu, không dấu hay tiếng Anh đều được nhận ra, ví dụ <Code>Công ty</Code>,{' '}
                 <Code>cong_ty</Code>, <Code>company_name</Code>.
               </li>
@@ -528,8 +529,28 @@ export default function GuidePage() {
                 mua&quot;, &quot;nhà cung cấp&quot;).
               </li>
               <li>
-                Từ Excel, lưu file bằng <b>File &gt; Save As &gt; CSV UTF-8</b> để giữ đúng dấu tiếng
-                Việt. Chọn loại CSV thường có thể làm lỗi font.
+                File Excel (.xlsx, .xls) tải lên trực tiếp được. File có nhiều trang tính thì chọn
+                trang tính ở phần xem trước. Danh sách trên Google Sheets: mở file, chọn{' '}
+                <b>Tệp &gt; Tải xuống &gt; Microsoft Excel (.xlsx)</b> rồi tải file đó lên.
+              </li>
+              <li>
+                File có hai cột email, ví dụ <Code>Email người liên hệ</Code> và{' '}
+                <Code>Email công ty</Code>: hệ thống gửi tới email người liên hệ, dòng nào trống thì
+                dùng email công ty. Ô có nhiều email thì lấy email đầu tiên, các email còn lại ghi vào
+                Ghi chú.
+              </li>
+              <li>
+                Cột <Code>Tên người liên hệ</Code> (họ tên viết liền) được tự tách thành Tên và Họ.
+                Cột <Code>Chức vụ</Code> được ghi vào Ghi chú.
+              </li>
+              <li>
+                Cột quốc gia ghi mã nước (<Code>US</Code>, <Code>GB</Code>) hoặc tên nước tiếng Việt,
+                tiếng Anh (Hoa Kỳ, Hà Lan, Vương quốc Anh, UAE...) đều được. Ô ghi hai nước như
+                &quot;UAE / Ấn Độ&quot; thì lấy nước đầu tiên.
+              </li>
+              <li>
+                Lưu CSV từ Excel thì chọn <b>File &gt; Save As &gt; CSV UTF-8</b> để giữ đúng dấu
+                tiếng Việt.
               </li>
               <li>Mỗi lần import tối đa 20.000 dòng. File lớn hơn thì chia thành nhiều file.</li>
               <li>
