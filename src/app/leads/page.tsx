@@ -231,10 +231,10 @@ export default function LeadsPage() {
             <thead className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold text-slate-500">
               <tr>
                 <th className="px-5 py-3.5">Công ty &amp; Liên hệ</th>
-                <th className="px-4 py-3.5">Vai trò</th>
+                <th className="px-4 py-3.5 whitespace-nowrap">Vai trò</th>
                 <th className="px-4 py-3.5">Mã HS &amp; Ngành hàng</th>
                 <th className="px-4 py-3.5">Ghi chú hải quan / Năng lực</th>
-                <th className="px-5 py-3.5">Trạng thái</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Trạng thái</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -260,13 +260,13 @@ export default function LeadsPage() {
                     </td>
                     <td className="px-4 py-4">
                       <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
                           isBuyer
                             ? 'bg-blue-50 text-blue-700'
                             : 'bg-orange-50 text-orange-700'
                         }`}
                       >
-                        {isBuyer ? `Buyer (${lead.country})` : 'Supplier VN'}
+                        {isBuyer ? (lead.country ? `Buyer (${lead.country})` : 'Buyer') : 'Supplier VN'}
                       </span>
                     </td>
                     <td className="px-4 py-4">
@@ -282,13 +282,13 @@ export default function LeadsPage() {
                     </td>
                     <td className="px-5 py-4">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${badge.className}`}
+                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${badge.className}`}
                       >
                         {badge.label}
                       </span>
                       {lead.last_clicked_at && (
                         <span
-                          className="mt-1 flex w-fit items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
+                          className="mt-1 flex w-fit items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 whitespace-nowrap"
                           title={`Bấm link sàn lúc ${new Date(lead.last_clicked_at).toLocaleString('vi-VN')}`}
                         >
                           <MousePointerClick className="h-3 w-3" />
