@@ -7,10 +7,13 @@ import type { LeadRoleType } from '@/lib/types';
 import {
   buildLead,
   CSV_TEMPLATE,
+  findHeaderRow,
+  IMPORT_FIELDS,
+  ImportField,
   isValidEmail,
-  LEAD_FIELDS,
   LeadInput,
   mapHeaders,
+  resolveImportRow,
 } from '@/lib/lead-import';
 
 const CHUNK_SIZE = 500;
@@ -19,6 +22,7 @@ const MAX_ROWS = 20000;
 type Stage = 'pick' | 'preview' | 'importing' | 'done';
 
 interface ParsedRow {
+  /** Dữ liệu đã gộp trường phụ, đúng dạng gửi lên API. */
   raw: Partial<Record<keyof LeadInput, string>>;
   lead: LeadInput;
   problem: 'invalid_email' | 'duplicate' | null;
@@ -29,6 +33,62 @@ interface Result {
   updated: number;
   skipped: number;
   failed: number;
+}
+
+/** Bảng dữ liệu đọc từ file: tên cột và các dòng (mỗi dòng là map tên cột -> giá trị). */
+interface Table {
+  headers: string[];
+  rows: Record<string, string>[];
+}
+
+/** Từ mảng 2 chiều, tìm dòng tên cột rồi dựng bảng. Bỏ dòng trống hoàn toàn. */
+function toTable(grid: string[][]): Table {
+  const headerIdx = findHeaderRow(grid);
+  const seen = new Map<string, number>();
+  const headers = (grid[headerIdx] || []).map((h, i) => {
+    let name = String(h ?? '').replace(/^\uFEFF/, '').trim() || `Cột ${i + 1}`;
+    const n = seen.get(name) || 0;
+    seen.set(name, n + 1);
+    if (n > 0) name = `${name} (${n + 1})`;
+    return name;
+  });
+  const rows = grid
+    .slice(headerIdx + 1)
+    .filter((r) => r.some((c) => String(c ?? '').trim() !== ''))
+    .map((r) => {
+      const row: Record<string, string> = {};
+      headers.forEach((h, i) => {
+        row[h] = String(r[i] ?? '').trim();
+      });
+      return row;
+    });
+  return { headers, rows };
+}
+
+function readCsv(file: File): Promise<string[][]> {
+  return new Promise((resolve, reject) => {
+    Papa.parse<string[]>(file, {
+      header: false,
+      skipEmptyLines: 'greedy',
+      complete: (res) => resolve(res.data),
+      error: reject,
+    });
+  });
+}
+
+/** Đọc file Excel, trả về từng trang tính dưới dạng mảng 2 chiều. */
+async function readExcel(file: File): Promise<{ name: string; grid: string[][] }[]> {
+  const XLSX = await import('xlsx');
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  return wb.SheetNames.map((name) => ({
+    name,
+    grid: XLSX.utils.sheet_to_json<string[]>(wb.Sheets[name], {
+      header: 1,
+      raw: false,
+      defval: '',
+      blankrows: false,
+    }),
+  }));
 }
 
 function downloadTemplate() {
@@ -54,7 +114,9 @@ export function ImportLeadsModal({
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<Record<string, string>[]>([]);
-  const [mapping, setMapping] = useState<Record<string, keyof LeadInput | null>>({});
+  const [mapping, setMapping] = useState<Record<string, ImportField | null>>({});
+  const [sheets, setSheets] = useState<{ name: string; grid: string[][] }[]>([]);
+  const [sheetName, setSheetName] = useState('');
   const [defaultRole, setDefaultRole] = useState<LeadRoleType>('buyer');
   const [mode, setMode] = useState<'skip' | 'update'>('skip');
   const [error, setError] = useState<string | null>(null);
@@ -63,49 +125,81 @@ export function ImportLeadsModal({
   const [result, setResult] = useState<Result | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleFile = (file: File | undefined) => {
+  const loadTable = (grid: string[][], name: string): boolean => {
+    const table = toTable(grid);
+    if (table.headers.length === 0 || table.rows.length === 0) {
+      setError('File không có dữ liệu. Cần một dòng tên cột và ít nhất một dòng khách hàng.');
+      return false;
+    }
+    if (table.rows.length > MAX_ROWS) {
+      setError(
+        `File có ${table.rows.length.toLocaleString('vi-VN')} dòng, vượt quá giới hạn ${MAX_ROWS.toLocaleString('vi-VN')} dòng mỗi lần. Hãy chia nhỏ file.`
+      );
+      return false;
+    }
+    const m = mapHeaders(table.headers);
+    setError(
+      Object.values(m).includes('email')
+        ? null
+        : 'Không tìm thấy cột email trong file. Chọn cột chứa email ở phần ghép cột bên dưới.'
+    );
+    setFileName(name);
+    setHeaders(table.headers);
+    setMapping(m);
+    setRawRows(table.rows);
+    setStage('preview');
+    return true;
+  };
+
+  const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
-    if (!/\.csv$/i.test(file.name)) {
-      setError('Chỉ nhận file .csv. Với file Excel, chọn File > Save As > CSV UTF-8 rồi tải lên lại.');
+    const isCsv = /\.csv$/i.test(file.name);
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    if (!isCsv && !isExcel) {
+      setError('Chỉ nhận file .csv, .xlsx hoặc .xls.');
       return;
     }
-    Papa.parse<Record<string, string>>(file, {
-      header: true,
-      skipEmptyLines: 'greedy',
-      transformHeader: (h) => h.replace(/^﻿/, '').trim(),
-      complete: (res) => {
-        const fields = (res.meta.fields || []).filter(Boolean);
-        if (fields.length === 0 || res.data.length === 0) {
-          setError('File không có dữ liệu. Dòng đầu tiên phải là tên cột.');
-          return;
-        }
-        if (res.data.length > MAX_ROWS) {
-          setError(`File có ${res.data.length.toLocaleString('vi-VN')} dòng, vượt quá giới hạn ${MAX_ROWS.toLocaleString('vi-VN')} dòng mỗi lần. Hãy chia nhỏ file.`);
-          return;
-        }
-        const m = mapHeaders(fields);
-        if (!Object.values(m).includes('email')) {
-          setError('Không tìm thấy cột email trong file. Kiểm tra lại dòng tên cột hoặc dùng file mẫu.');
-        }
-        setFileName(file.name);
-        setHeaders(fields);
-        setMapping(m);
-        setRawRows(res.data);
-        setStage('preview');
-      },
-      error: () => setError('Không đọc được file. Kiểm tra lại định dạng CSV.'),
-    });
+    try {
+      if (isCsv) {
+        setSheets([]);
+        setSheetName('');
+        loadTable(await readCsv(file), file.name);
+        return;
+      }
+      const list = await readExcel(file);
+      // Ưu tiên trang tính đầu tiên có cột email
+      const first =
+        list.find((sh) => sh.grid.some((r, i) => i < 10 && r.some((c) => /mail/i.test(String(c))))) ||
+        list[0];
+      if (!first) {
+        setError('File Excel không có trang tính nào.');
+        return;
+      }
+      setSheets(list);
+      setSheetName(first.name);
+      loadTable(first.grid, file.name);
+    } catch {
+      setError('Không đọc được file. Kiểm tra lại file hoặc lưu lại dưới dạng .xlsx rồi thử lại.');
+    }
+  };
+
+  const changeSheet = (name: string) => {
+    const sh = sheets.find((x) => x.name === name);
+    if (!sh) return;
+    setSheetName(name);
+    loadTable(sh.grid, fileName);
   };
 
   const rows: ParsedRow[] = useMemo(() => {
     const seen = new Set<string>();
     return rawRows.map((raw) => {
-      const mapped: Partial<Record<keyof LeadInput, string>> = {};
+      const picked: Partial<Record<ImportField, string>> = {};
       for (const h of headers) {
         const field = mapping[h];
-        if (field && raw[h] != null) mapped[field] = String(raw[h]);
+        if (field && raw[h] != null) picked[field] = String(raw[h]);
       }
+      const mapped = resolveImportRow(picked);
       const lead = buildLead(mapped, defaultRole);
       let problem: ParsedRow['problem'] = null;
       if (!isValidEmail(lead.email)) problem = 'invalid_email';
@@ -119,7 +213,7 @@ export function ImportLeadsModal({
   const validCount = validRows.length;
   const invalidCount = rows.filter((r) => r.problem === 'invalid_email').length;
   const duplicateCount = rows.filter((r) => r.problem === 'duplicate').length;
-  const hasEmailColumn = Object.values(mapping).includes('email');
+  const hasEmailColumn = Object.values(mapping).some((f) => f === 'email' || f === 'email_alt');
 
   const setColumn = (header: string, field: string) => {
     setError(null);
@@ -129,7 +223,7 @@ export function ImportLeadsModal({
       if (field) {
         for (const h of Object.keys(next)) if (next[h] === field) next[h] = null;
       }
-      next[header] = (field || null) as keyof LeadInput | null;
+      next[header] = (field || null) as ImportField | null;
       return next;
     });
   };
@@ -173,7 +267,7 @@ export function ImportLeadsModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4">
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <h2 className="text-base font-bold text-slate-900">Import khách hàng từ file CSV</h2>
+          <h2 className="text-base font-bold text-slate-900">Import khách hàng từ file CSV hoặc Excel</h2>
           <button
             onClick={onClose}
             disabled={stage === 'importing'}
@@ -211,12 +305,16 @@ export function ImportLeadsModal({
                 }`}
               >
                 <Upload className="h-7 w-7 text-slate-400" />
-                <div className="text-sm font-semibold text-slate-700">Kéo thả file CSV vào đây hoặc bấm để chọn file</div>
-                <div className="text-xs text-slate-500">Tối đa {MAX_ROWS.toLocaleString('vi-VN')} dòng mỗi lần, mã hóa UTF-8</div>
+                <div className="text-sm font-semibold text-slate-700">
+                  Kéo thả file CSV hoặc Excel vào đây, hoặc bấm để chọn file
+                </div>
+                <div className="text-xs text-slate-500">
+                  Nhận .csv, .xlsx, .xls. Tối đa {MAX_ROWS.toLocaleString('vi-VN')} dòng mỗi lần
+                </div>
                 <input
                   ref={inputRef}
                   type="file"
-                  accept=".csv,text/csv"
+                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                   className="hidden"
                   onChange={(e) => {
                     handleFile(e.target.files?.[0]);
@@ -242,6 +340,16 @@ export function ImportLeadsModal({
                   quoc_gia (VN, US...), ma_hs, nganh_hang, ghi_chu. Tên cột viết tiếng Việt có dấu hoặc tiếng Anh
                   (first_name, company_name, hs_code...) đều được.
                 </p>
+                <p className="mt-2">
+                  File có hai cột email (ví dụ Email người liên hệ và Email công ty): hệ thống dùng email người liên
+                  hệ, ô nào trống thì lấy email công ty. Cột Tên người liên hệ được tự tách thành Tên và Họ, Chức vụ
+                  được ghi vào Ghi chú. Tên nước ghi bằng tiếng Việt (Hoa Kỳ, Hà Lan, Vương quốc Anh...) tự đổi sang
+                  mã nước.
+                </p>
+                <p className="mt-2">
+                  Danh sách trên Google Sheets: mở file, chọn <b>Tệp &gt; Tải xuống &gt; Microsoft Excel (.xlsx)</b>{' '}
+                  rồi tải file đó lên đây.
+                </p>
               </div>
             </>
           )}
@@ -251,6 +359,20 @@ export function ImportLeadsModal({
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
                 <span className="font-semibold text-slate-900">{fileName}</span>
+                {sheets.length > 1 && (
+                  <select
+                    value={sheetName}
+                    onChange={(e) => changeSheet(e.target.value)}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs focus:border-blue-500 focus:outline-none"
+                    aria-label="Chọn trang tính"
+                  >
+                    {sheets.map((sh) => (
+                      <option key={sh.name} value={sh.name}>
+                        Trang tính: {sh.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -294,7 +416,7 @@ export function ImportLeadsModal({
                         }`}
                       >
                         <option value="">Bỏ qua</option>
-                        {LEAD_FIELDS.map((f) => (
+                        {IMPORT_FIELDS.map((f) => (
                           <option key={f.key} value={f.key}>
                             {f.label}
                           </option>
