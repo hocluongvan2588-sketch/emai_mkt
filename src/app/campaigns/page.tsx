@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -18,6 +18,10 @@ import {
   AlertTriangle,
   Loader2,
   MousePointerClick,
+  Bold,
+  Italic,
+  List,
+  ListOrdered,
 } from 'lucide-react';
 import { Campaign, Lead, SendingAccount } from '@/lib/types';
 import { parseTemplate } from '@/lib/spintax';
@@ -31,6 +35,8 @@ import { checkTemplates } from '@/lib/template-check';
 interface FollowUp {
   /** Số ngày chờ sau email trước đó */
   delay: number;
+  /** Tiêu đề riêng (để trống = gửi nối tiếp "Re: ..." từ email mở đầu) */
+  subject: string;
   body: string;
 }
 
@@ -38,18 +44,21 @@ const MAX_FOLLOW_UPS = 3;
 
 type Target = 'buyer' | 'supplier';
 
-// Nội dung gợi ý cho từng email nhắc: nhắc lại, thêm thông tin, rồi email chào kết thúc
+// Nội dung gợi ý cho từng email tiếp theo: nhắc lại, thêm thông tin, rồi email chào kết thúc
 const FOLLOW_UP_DEFAULTS_VI: FollowUp[] = [
   {
     delay: 3,
+    subject: '',
     body: '{Chào|Gửi} {{first_name}},\n\nTôi xin phép nhắc lại email trước về nguồn hàng mã HS {{Mã_HS}} cho {{Tên_Công_Ty}}.',
   },
   {
     delay: 4,
+    subject: '',
     body: '{Chào|Gửi} {{first_name}},\n\nNếu tiện, tôi gửi anh/chị bảng giá FOB tham khảo và hồ sơ năng lực của 2-3 nhà máy phù hợp với {{product_category}}. Anh/chị chỉ cần trả lời "Có".',
   },
   {
     delay: 7,
+    subject: '',
     body: '{Chào|Gửi} {{first_name}},\n\nCó lẽ thời điểm này chưa phù hợp với {{Tên_Công_Ty}}, nên đây là email cuối tôi gửi về chủ đề này. Khi cần nguồn hàng mã HS {{Mã_HS}}, anh/chị chỉ cần trả lời email này.',
   },
 ];
@@ -59,17 +68,101 @@ const FOLLOW_UP_DEFAULTS_VI: FollowUp[] = [
 const FOLLOW_UP_DEFAULTS_EN: FollowUp[] = [
   {
     delay: 3,
+    subject: '',
     body: '{Hi|Hello} {{first_name}},\n\nJust bringing this back to the top of your inbox. If Vietnamese suppliers are on your list this season, the verified factory list is here: {{link_san}}',
   },
   {
     delay: 4,
+    subject: '',
     body: '{Hi|Hello} {{first_name}},\n\nIf it helps, I can send FOB price ranges and capability profiles for 2-3 factories that match what {{Tên_Công_Ty}} buys. Just reply with the product and volume.',
   },
   {
     delay: 7,
+    subject: '',
     body: '{Hi|Hello} {{first_name}},\n\nI will not keep filling your inbox, so this is my last note on this. If you need Vietnamese suppliers later, simply reply to this email.',
   },
 ];
+
+function stripRe(subject: string): string {
+  return subject.replace(/^\s*((re|fw|fwd|aw|tr)\s*:\s*)+/i, '').trim();
+}
+
+type FormatKind = 'bold' | 'italic' | 'bullet' | 'numbered';
+
+function applyFormatToTextarea(
+  el: HTMLTextAreaElement | null,
+  currentValue: string,
+  kind: FormatKind,
+  onChange: (next: string) => void
+) {
+  if (!el) {
+    if (kind === 'bold') onChange(currentValue + '**chữ đậm**');
+    else if (kind === 'italic') onChange(currentValue + '*chữ nghiêng*');
+    else if (kind === 'bullet') onChange(currentValue + '\n- Mục 1\n- Mục 2');
+    else onChange(currentValue + '\n1. Mục 1\n2. Mục 2');
+    return;
+  }
+
+  const start = el.selectionStart ?? currentValue.length;
+  const end = el.selectionEnd ?? currentValue.length;
+  const selected = currentValue.slice(start, end);
+
+  let next = currentValue;
+  let caretStart = start;
+  let caretEnd = end;
+
+  if (kind === 'bold' || kind === 'italic') {
+    const marker = kind === 'bold' ? '**' : '*';
+    const placeholder = kind === 'bold' ? 'chữ đậm' : 'chữ nghiêng';
+    const inner = selected || placeholder;
+    const inserted = `${marker}${inner}${marker}`;
+    next = currentValue.slice(0, start) + inserted + currentValue.slice(end);
+    caretStart = start + marker.length;
+    caretEnd = caretStart + inner.length;
+  } else {
+    const lineStart = currentValue.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    const lineEndIdx = currentValue.indexOf('\n', end);
+    const lineEnd = lineEndIdx === -1 ? currentValue.length : lineEndIdx;
+    const block = currentValue.slice(lineStart, lineEnd);
+    const lines = block ? block.split('\n') : ['Mục 1'];
+    const formatted = lines
+      .map((line, i) => {
+        const clean = line.replace(/^\s*(?:[-*]|\d+\.)\s+/, '');
+        return kind === 'bullet' ? `- ${clean || `Mục ${i + 1}`}` : `${i + 1}. ${clean || `Mục ${i + 1}`}`;
+      })
+      .join('\n');
+    next = currentValue.slice(0, lineStart) + formatted + currentValue.slice(lineEnd);
+    caretStart = lineStart;
+    caretEnd = lineStart + formatted.length;
+  }
+
+  onChange(next);
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(caretStart, caretEnd);
+  });
+}
+
+function insertTokenAtCursor(
+  el: HTMLTextAreaElement | null,
+  currentValue: string,
+  token: string,
+  onChange: (next: string) => void
+) {
+  if (!el) {
+    onChange(`${currentValue} ${token}`);
+    return;
+  }
+  const start = el.selectionStart ?? currentValue.length;
+  const end = el.selectionEnd ?? currentValue.length;
+  const next = currentValue.slice(0, start) + token + currentValue.slice(end);
+  const pos = start + token.length;
+  onChange(next);
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(pos, pos);
+  });
+}
 
 const TEMPLATES: Record<
   Target,
@@ -193,7 +286,10 @@ export default function CampaignsPage() {
   const [followUps, setFollowUps] = useState<FollowUp[]>(() =>
     TEMPLATES.buyer.followUps.slice(0, 2).map((f) => ({ ...f }))
   );
-  // Email mở đầu kiểu "chữ + nút bấm" dẫn tới trang sàn, hoặc chữ thường
+  const body1Ref = useRef<HTMLTextAreaElement | null>(null);
+  const followUpRefs = useRef<(HTMLTextAreaElement | null)[]>([]);
+  const [previewStepIdx, setPreviewStepIdx] = useState(0);
+  // Định dạng email kiểu "chữ + nút bấm" dẫn tới trang sàn, hoặc chữ thường (áp dụng cho cả chuỗi)
   const [emailFormat, setEmailFormat] = useState<'button' | 'plain'>('button');
   const [ctaText, setCtaText] = useState(TEMPLATES.buyer.ctaText);
   const [ctaUrl, setCtaUrl] = useState(DEFAULT_CTA_URL);
@@ -262,7 +358,7 @@ export default function CampaignsPage() {
     satelliteAccounts.find((a) => a.signature) ||
     satelliteAccounts[0];
   const templateWarnings = checkTemplates({
-    templates: [subject1, body1, ...followUps.map((f) => f.body)],
+    templates: [subject1, body1, ...followUps.flatMap((f) => [f.subject, f.body])],
     leads: selectedLeads,
     targetType,
     needsLink: emailFormat === 'plain',
@@ -283,8 +379,19 @@ export default function CampaignsPage() {
   };
 
   const insertVariable = (token: string) => {
-    setBody1((prev) => `${prev} ${token}`);
+    insertTokenAtCursor(body1Ref.current, body1, token, setBody1);
   };
+
+  const safePreviewIdx = previewStepIdx <= activeFollowUps.length ? previewStepIdx : 0;
+  const previewStep =
+    safePreviewIdx === 0
+      ? { subject: subject1, body: body1 }
+      : {
+          subject: activeFollowUps[safePreviewIdx - 1].subject.trim()
+            ? activeFollowUps[safePreviewIdx - 1].subject
+            : `Re: ${stripRe(subject1)}`,
+          body: activeFollowUps[safePreviewIdx - 1].body,
+        };
 
   const toggleAccount = (id: string) => {
     setSelectedAccounts((prev) =>
@@ -317,7 +424,7 @@ export default function CampaignsPage() {
           ...activeFollowUps.map((f, i) => ({
             step_order: i + 2,
             delay_days: Math.max(1, f.delay || 1),
-            subject_template: '',
+            subject_template: f.subject.trim(),
             body_template: f.body,
           })),
         ],
@@ -500,19 +607,21 @@ export default function CampaignsPage() {
           {wizardStep === 2 && (
             <div className="space-y-5">
               <div className="rounded-xl border border-slate-200 p-4">
-                <div className="text-xs font-bold text-slate-700 uppercase">Kiểu email mở đầu</div>
+                <div className="text-xs font-bold text-slate-700 uppercase">
+                  Định dạng email (áp dụng cho cả chuỗi)
+                </div>
                 <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {(
                     [
                       [
                         'button',
-                        'Chữ + nút bấm (khuyên dùng)',
-                        'Chữ là chính, một nút dẫn tới trang sàn, có chữ ký. Không dùng ảnh nên vẫn vào hộp thư chính.',
+                        'Chữ + nút bấm HTML gọn (khuyên dùng)',
+                        'Áp dụng cho cả thư 1 và các thư sau. Hỗ trợ in đậm, nghiêng, gạch đầu dòng và 1 nút bấm dẫn tới trang sàn. Không nhồi ảnh để vào Inbox chính.',
                       ],
                       [
                         'plain',
-                        'Chữ thường',
-                        'Giống thư viết tay. Chèn link sàn vào nội dung bằng nút + {{link_san}}.',
+                        'Chữ thường (Plain text)',
+                        'Giống thư viết tay thuần túy. Chèn link sàn vào nội dung bằng nút + {{link_san}}.',
                       ],
                     ] as const
                   ).map(([val, label, desc]) => (
@@ -556,8 +665,8 @@ export default function CampaignsPage() {
                       />
                     </label>
                     <p className="text-[11px] text-slate-500 sm:col-span-2">
-                      Mỗi khách nhận một link riêng. Khi khách bấm, hệ thống ghi nhận rồi chuyển sang trang sàn,
-                      và khách đó thôi nhận email nhắc. Email nhắc luôn gửi dạng chữ thường.
+                      Mỗi khách nhận một link riêng. Khi khách bấm, hệ thống ghi nhận rồi chuyển sang trang sàn
+                      và tự dừng các thư tiếp theo của chuỗi.
                     </p>
                   </div>
                 )}
@@ -565,7 +674,7 @@ export default function CampaignsPage() {
 
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
               <div className="rounded-xl border border-slate-200 p-4">
-                <div className="mb-3 flex items-center justify-between">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-blue-700 uppercase">
                     Ngày 1: Email mở đầu
                   </span>
@@ -588,7 +697,42 @@ export default function CampaignsPage() {
                   placeholder="Tiêu đề email (hỗ trợ Spintax {A|B})..."
                   className="mb-2.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
                 />
+                <div className="mb-2 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                  <button
+                    type="button"
+                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'bold', setBody1)}
+                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white"
+                    title="In đậm (**chữ**)"
+                  >
+                    <Bold className="h-3.5 w-3.5" /> Đậm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'italic', setBody1)}
+                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                    title="In nghiêng (*chữ*)"
+                  >
+                    <Italic className="h-3.5 w-3.5" /> Nghiêng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'bullet', setBody1)}
+                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                    title="Danh sách gạch đầu dòng (- mục)"
+                  >
+                    <List className="h-3.5 w-3.5" /> Gạch đầu dòng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'numbered', setBody1)}
+                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                    title="Danh sách đánh số (1. mục)"
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" /> Đánh số
+                  </button>
+                </div>
                 <textarea
+                  ref={body1Ref}
                   rows={9}
                   value={body1}
                   onChange={(e) => setBody1(e.target.value)}
@@ -618,12 +762,30 @@ export default function CampaignsPage() {
               </div>
 
               <div>
-                <div className="mb-1.5 text-xs font-semibold text-slate-700">
-                  Xem trước email mở đầu{previewLead.email ? ` gửi ${previewLead.email}` : ''}
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    Xem trước{previewLead.email ? ` gửi ${previewLead.email}` : ''}
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {Array.from({ length: activeFollowUps.length + 1 }, (_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setPreviewStepIdx(idx)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          safePreviewIdx === idx
+                            ? 'bg-blue-600 text-white'
+                            : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        Thư {idx + 1}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <EmailPreview
-                  subject={subject1}
-                  body={body1}
+                  subject={previewStep.subject}
+                  body={previewStep.body}
                   withButton={emailFormat === 'button'}
                   ctaText={ctaText}
                   signature={previewAccount?.signature || ''}
@@ -658,7 +820,7 @@ export default function CampaignsPage() {
                 <div key={idx} className="rounded-xl border border-slate-200 p-4">
                   <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="text-xs font-bold text-slate-700 uppercase">
-                      Email nhắc lần {idx + 1}
+                      Email thứ {idx + 2}
                     </span>
                     <span className="text-xs text-slate-500">Chờ</span>
                     <input
@@ -668,10 +830,10 @@ export default function CampaignsPage() {
                       value={f.delay}
                       onChange={(e) => updateFollowUp(idx, { delay: Number(e.target.value) })}
                       className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xs font-semibold"
-                      aria-label={`Số ngày chờ trước email nhắc lần ${idx + 1}`}
+                      aria-label={`Số ngày chờ trước email thứ ${idx + 2}`}
                     />
                     <span className="text-xs text-slate-500">
-                      ngày sau {idx === 0 ? 'email mở đầu' : `email nhắc lần ${idx}`}
+                      ngày sau {idx === 0 ? 'email đầu' : `email thứ ${idx + 1}`}
                     </span>
                     {f.body.trim() && (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
@@ -687,18 +849,94 @@ export default function CampaignsPage() {
                       Bỏ email này
                     </button>
                   </div>
-                  {idx === 0 && (
-                    <div className="mb-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                      Tiêu đề: <b>Re: (tiêu đề email mở đầu)</b>. Các email nhắc được gửi trả lời nối
-                      tiếp vào email đầu, từ cùng hộp thư, nên khách thấy chung một cuộc hội thoại.
-                      Khách trả lời thì các email nhắc còn lại tự dừng.
+
+                  <div className="mb-2.5">
+                    <input
+                      value={f.subject}
+                      onChange={(e) => updateFollowUp(idx, { subject: e.target.value })}
+                      placeholder="Tiêu đề riêng (để trống = gửi nối tiếp Re: từ email đầu)..."
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {f.subject.trim()
+                        ? 'Có tiêu đề riêng: hệ thống gửi thành email tách biệt theo lộ trình (cùng hộp thư gửi). Khách trả lời sẽ tự dừng chuỗi.'
+                        : 'Để trống: gửi nối tiếp "Re: (tiêu đề email đầu)" trong cùng hội thoại. Khách trả lời sẽ tự dừng chuỗi.'}
+                    </p>
+                  </div>
+
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'bold', (next) =>
+                            updateFollowUp(idx, { body: next })
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white"
+                      >
+                        <Bold className="h-3.5 w-3.5" /> Đậm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'italic', (next) =>
+                            updateFollowUp(idx, { body: next })
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                      >
+                        <Italic className="h-3.5 w-3.5" /> Nghiêng
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'bullet', (next) =>
+                            updateFollowUp(idx, { body: next })
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                      >
+                        <List className="h-3.5 w-3.5" /> Gạch đầu dòng
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'numbered', (next) =>
+                            updateFollowUp(idx, { body: next })
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                      >
+                        <ListOrdered className="h-3.5 w-3.5" /> Đánh số
+                      </button>
                     </div>
-                  )}
+                    <div className="flex flex-wrap gap-1">
+                      {['{{first_name}}', '{{Tên_Công_Ty}}', '{{link_san}}'].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() =>
+                            insertTokenAtCursor(followUpRefs.current[idx] || null, f.body, v, (next) =>
+                              updateFollowUp(idx, { body: next })
+                            )
+                          }
+                          className="rounded bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
+                        >
+                          + {v}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <textarea
-                    rows={4}
+                    ref={(el) => {
+                      followUpRefs.current[idx] = el;
+                    }}
+                    rows={5}
                     value={f.body}
                     onChange={(e) => updateFollowUp(idx, { body: e.target.value })}
-                    placeholder="Để trống thì email nhắc này không được gửi"
+                    placeholder="Để trống thì email này không được gửi"
                     className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -712,7 +950,7 @@ export default function CampaignsPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Thêm email nhắc
+                  Thêm email trong chuỗi
                 </button>
                 <span className="text-xs text-slate-500">
                   Chuỗi {sendDays.length} email, gửi vào ngày {sendDays.join(', ')}. Nên dùng 3 email,
