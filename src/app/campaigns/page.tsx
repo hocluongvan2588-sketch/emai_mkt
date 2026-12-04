@@ -286,9 +286,8 @@ export default function CampaignsPage() {
   const [followUps, setFollowUps] = useState<FollowUp[]>(() =>
     TEMPLATES.buyer.followUps.slice(0, 2).map((f) => ({ ...f }))
   );
-  const body1Ref = useRef<HTMLTextAreaElement | null>(null);
-  const followUpRefs = useRef<(HTMLTextAreaElement | null)[]>([]);
-  const [previewStepIdx, setPreviewStepIdx] = useState(0);
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const [activeStepIdx, setActiveStepIdx] = useState(0);
   // Định dạng email kiểu "chữ + nút bấm" dẫn tới trang sàn, hoặc chữ thường (áp dụng cho cả chuỗi)
   const [emailFormat, setEmailFormat] = useState<'button' | 'plain'>('button');
   const [ctaText, setCtaText] = useState(TEMPLATES.buyer.ctaText);
@@ -313,22 +312,28 @@ export default function CampaignsPage() {
   };
   const updateFollowUp = (idx: number, patch: Partial<FollowUp>) =>
     setFollowUps((prev) => prev.map((f, i) => (i === idx ? { ...f, ...patch } : f)));
-  const addFollowUp = () =>
-    setFollowUps((prev) =>
-      prev.length >= MAX_FOLLOW_UPS
-        ? prev
-        : [
-            ...prev,
-            {
-              ...(TEMPLATES[targetType].followUps.find((d) => !prev.some((f) => f.body === d.body)) ||
-                TEMPLATES[targetType].followUps[2]),
-            },
-          ]
-    );
-  const removeFollowUp = (idx: number) =>
+  const addFollowUp = () => {
+    if (followUps.length >= MAX_FOLLOW_UPS) return;
+    const nextIdx = followUps.length + 1;
+    const template =
+      TEMPLATES[targetType].followUps.find((d) => !followUps.some((f) => f.body === d.body)) ||
+      TEMPLATES[targetType].followUps[2];
+    setFollowUps((prev) => [...prev, { ...template }]);
+    setActiveStepIdx(nextIdx);
+    setSpintaxPreview(null);
+  };
+  const removeFollowUp = (idx: number) => {
+    const nextLen = followUps.length - 1;
     setFollowUps((prev) => prev.filter((_, i) => i !== idx));
+    setActiveStepIdx((cur) => Math.min(cur, nextLen));
+    setSpintaxPreview(null);
+  };
   const activeFollowUps = followUps.filter((f) => f.body.trim());
-  // Ngày gửi của từng email tính từ ngày gửi email mở đầu (ngày 1)
+  // Ngày gửi của từng tab (tính cả tab đang soạn dở) và của chuỗi thực tế sẽ gửi
+  const allStepDays = followUps.reduce<number[]>(
+    (days, f) => [...days, days[days.length - 1] + Math.max(1, f.delay || 1)],
+    [1]
+  );
   const sendDays = activeFollowUps.reduce<number[]>(
     (days, f) => [...days, days[days.length - 1] + Math.max(1, f.delay || 1)],
     [1]
@@ -365,6 +370,34 @@ export default function CampaignsPage() {
     openingBody: body1,
   });
 
+  const safeStepIdx = activeStepIdx <= followUps.length ? activeStepIdx : 0;
+  const activeFollowUp = safeStepIdx > 0 ? followUps[safeStepIdx - 1] : null;
+  const activeSubject =
+    safeStepIdx === 0
+      ? subject1
+      : activeFollowUp?.subject || '';
+  const activeBody =
+    safeStepIdx === 0
+      ? body1
+      : activeFollowUp?.body || '';
+  const setActiveSubject = (val: string) => {
+    if (safeStepIdx === 0) setSubject1(val);
+    else updateFollowUp(safeStepIdx - 1, { subject: val });
+  };
+  const setActiveBody = (val: string) => {
+    if (safeStepIdx === 0) setBody1(val);
+    else updateFollowUp(safeStepIdx - 1, { body: val });
+  };
+  const previewStep = {
+    subject:
+      safeStepIdx === 0
+        ? subject1
+        : activeSubject.trim()
+          ? activeSubject
+          : `Re: ${stripRe(subject1)}`,
+    body: activeBody,
+  };
+
   const handlePreviewSpintax = () => {
     const sampleLead = leads.find((l) => l.role_type === targetType) || leads[0] || {
       first_name: 'Anh/Chị',
@@ -373,25 +406,14 @@ export default function CampaignsPage() {
       product_category: 'Nông sản',
     };
     setSpintaxPreview({
-      subject: parseTemplate(subject1, sampleLead),
-      body: parseTemplate(body1, sampleLead),
+      subject: parseTemplate(previewStep.subject, sampleLead),
+      body: parseTemplate(activeBody, sampleLead),
     });
   };
 
   const insertVariable = (token: string) => {
-    insertTokenAtCursor(body1Ref.current, body1, token, setBody1);
+    insertTokenAtCursor(editorRef.current, activeBody, token, setActiveBody);
   };
-
-  const safePreviewIdx = previewStepIdx <= activeFollowUps.length ? previewStepIdx : 0;
-  const previewStep =
-    safePreviewIdx === 0
-      ? { subject: subject1, body: body1 }
-      : {
-          subject: activeFollowUps[safePreviewIdx - 1].subject.trim()
-            ? activeFollowUps[safePreviewIdx - 1].subject
-            : `Re: ${stripRe(subject1)}`,
-          body: activeFollowUps[safePreviewIdx - 1].body,
-        };
 
   const toggleAccount = (id: string) => {
     setSelectedAccounts((prev) =>
@@ -672,12 +694,89 @@ export default function CampaignsPage() {
                 )}
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Array.from({ length: followUps.length + 1 }, (_, idx) => {
+                    const isActive = safeStepIdx === idx;
+                    const isBlank = idx > 0 && !followUps[idx - 1].body.trim();
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setActiveStepIdx(idx);
+                          setSpintaxPreview(null);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          isActive
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>Thư {idx + 1}</span>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            isActive ? 'text-blue-100' : 'text-slate-400'
+                          }`}
+                        >
+                          {isBlank ? '(trống)' : `Ngày ${allStepDays[idx]}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={addFollowUp}
+                    disabled={followUps.length >= MAX_FOLLOW_UPS}
+                    className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Thêm thư
+                  </button>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Chuỗi {sendDays.length} email, gửi vào ngày {sendDays.join(', ')} (tối đa{' '}
+                  {MAX_FOLLOW_UPS + 1})
+                </span>
+              </div>
+
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
               <div className="rounded-xl border border-slate-200 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-blue-700 uppercase">
-                    Ngày 1: Email mở đầu
-                  </span>
+                  {safeStepIdx === 0 ? (
+                    <span className="text-xs font-bold text-blue-700 uppercase">
+                      Ngày 1: Email mở đầu
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-blue-700 uppercase">
+                        Ngày {allStepDays[safeStepIdx]}: Thư {safeStepIdx + 1}
+                      </span>
+                      <span className="text-xs text-slate-500">Chờ</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={activeFollowUp?.delay ?? 3}
+                        onChange={(e) =>
+                          updateFollowUp(safeStepIdx - 1, { delay: Number(e.target.value) })
+                        }
+                        className="w-14 rounded-lg border border-slate-200 px-2 py-0.5 text-center text-xs font-semibold"
+                        aria-label={`Số ngày chờ trước thư ${safeStepIdx + 1}`}
+                      />
+                      <span className="text-xs text-slate-500">
+                        ngày sau {safeStepIdx === 1 ? 'thư 1' : `thư ${safeStepIdx}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeFollowUp(safeStepIdx - 1)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Bỏ thư này
+                      </button>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-1.5">
                     {['{{first_name}}', '{{Tên_Công_Ty}}', '{{Ngành_Hàng}}', '{{Mã_HS}}', '{{link_san}}'].map((v) => (
                       <button
@@ -692,15 +791,28 @@ export default function CampaignsPage() {
                   </div>
                 </div>
                 <input
-                  value={subject1}
-                  onChange={(e) => setSubject1(e.target.value)}
-                  placeholder="Tiêu đề email (hỗ trợ Spintax {A|B})..."
-                  className="mb-2.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
+                  value={activeSubject}
+                  onChange={(e) => setActiveSubject(e.target.value)}
+                  placeholder={
+                    safeStepIdx === 0
+                      ? 'Tiêu đề email (hỗ trợ Spintax {A|B})...'
+                      : 'Tiêu đề riêng (để trống = gửi nối tiếp Re: từ thư 1)...'
+                  }
+                  className="mb-1.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
                 />
+                {safeStepIdx > 0 ? (
+                  <p className="mb-2 text-[11px] text-slate-500">
+                    {activeSubject.trim()
+                      ? 'Có tiêu đề riêng: gửi tách biệt theo lộ trình (cùng hộp thư gửi). Khách trả lời sẽ tự dừng chuỗi.'
+                      : 'Để trống: gửi nối tiếp "Re: (tiêu đề thư 1)" trong cùng hội thoại. Khách trả lời sẽ tự dừng chuỗi.'}
+                  </p>
+                ) : (
+                  <div className="mb-1" />
+                )}
                 <div className="mb-2 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
                   <button
                     type="button"
-                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'bold', setBody1)}
+                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'bold', setActiveBody)}
                     className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white"
                     title="In đậm (**chữ**)"
                   >
@@ -708,7 +820,7 @@ export default function CampaignsPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'italic', setBody1)}
+                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'italic', setActiveBody)}
                     className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
                     title="In nghiêng (*chữ*)"
                   >
@@ -716,7 +828,7 @@ export default function CampaignsPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'bullet', setBody1)}
+                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'bullet', setActiveBody)}
                     className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
                     title="Danh sách gạch đầu dòng (- mục)"
                   >
@@ -724,7 +836,7 @@ export default function CampaignsPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => applyFormatToTextarea(body1Ref.current, body1, 'numbered', setBody1)}
+                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'numbered', setActiveBody)}
                     className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
                     title="Danh sách đánh số (1. mục)"
                   >
@@ -732,10 +844,15 @@ export default function CampaignsPage() {
                   </button>
                 </div>
                 <textarea
-                  ref={body1Ref}
+                  ref={editorRef}
                   rows={9}
-                  value={body1}
-                  onChange={(e) => setBody1(e.target.value)}
+                  value={activeBody}
+                  onChange={(e) => setActiveBody(e.target.value)}
+                  placeholder={
+                    safeStepIdx === 0
+                      ? 'Nhập nội dung email mở đầu...'
+                      : 'Nhập nội dung thư nhắc lại (để trống thì thư này không được gửi)...'
+                  }
                   className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
                 />
                 <div className="mt-2.5 flex items-center justify-between">
@@ -762,26 +879,11 @@ export default function CampaignsPage() {
               </div>
 
               <div>
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="mb-1.5 flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700">
-                    Xem trước{previewLead.email ? ` gửi ${previewLead.email}` : ''}
+                    Xem trước Thư {safeStepIdx + 1}
+                    {previewLead.email ? ` gửi ${previewLead.email}` : ''}
                   </span>
-                  <div className="flex flex-wrap gap-1">
-                    {Array.from({ length: activeFollowUps.length + 1 }, (_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setPreviewStepIdx(idx)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                          safePreviewIdx === idx
-                            ? 'bg-blue-600 text-white'
-                            : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        Thư {idx + 1}
-                      </button>
-                    ))}
-                  </div>
                 </div>
                 <EmailPreview
                   subject={previewStep.subject}
@@ -815,148 +917,6 @@ export default function CampaignsPage() {
                   </ul>
                 </div>
               )}
-
-              {followUps.map((f, idx) => (
-                <div key={idx} className="rounded-xl border border-slate-200 p-4">
-                  <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <span className="text-xs font-bold text-slate-700 uppercase">
-                      Email thứ {idx + 2}
-                    </span>
-                    <span className="text-xs text-slate-500">Chờ</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={f.delay}
-                      onChange={(e) => updateFollowUp(idx, { delay: Number(e.target.value) })}
-                      className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xs font-semibold"
-                      aria-label={`Số ngày chờ trước email thứ ${idx + 2}`}
-                    />
-                    <span className="text-xs text-slate-500">
-                      ngày sau {idx === 0 ? 'email đầu' : `email thứ ${idx + 1}`}
-                    </span>
-                    {f.body.trim() && (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                        Gửi ngày {sendDays[activeFollowUps.indexOf(f) + 1]}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => removeFollowUp(idx)}
-                      className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Bỏ email này
-                    </button>
-                  </div>
-
-                  <div className="mb-2.5">
-                    <input
-                      value={f.subject}
-                      onChange={(e) => updateFollowUp(idx, { subject: e.target.value })}
-                      placeholder="Tiêu đề riêng (để trống = gửi nối tiếp Re: từ email đầu)..."
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none"
-                    />
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      {f.subject.trim()
-                        ? 'Có tiêu đề riêng: hệ thống gửi thành email tách biệt theo lộ trình (cùng hộp thư gửi). Khách trả lời sẽ tự dừng chuỗi.'
-                        : 'Để trống: gửi nối tiếp "Re: (tiêu đề email đầu)" trong cùng hội thoại. Khách trả lời sẽ tự dừng chuỗi.'}
-                    </p>
-                  </div>
-
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'bold', (next) =>
-                            updateFollowUp(idx, { body: next })
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white"
-                      >
-                        <Bold className="h-3.5 w-3.5" /> Đậm
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'italic', (next) =>
-                            updateFollowUp(idx, { body: next })
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                      >
-                        <Italic className="h-3.5 w-3.5" /> Nghiêng
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'bullet', (next) =>
-                            updateFollowUp(idx, { body: next })
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                      >
-                        <List className="h-3.5 w-3.5" /> Gạch đầu dòng
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          applyFormatToTextarea(followUpRefs.current[idx] || null, f.body, 'numbered', (next) =>
-                            updateFollowUp(idx, { body: next })
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                      >
-                        <ListOrdered className="h-3.5 w-3.5" /> Đánh số
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {['{{first_name}}', '{{Tên_Công_Ty}}', '{{link_san}}'].map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() =>
-                            insertTokenAtCursor(followUpRefs.current[idx] || null, f.body, v, (next) =>
-                              updateFollowUp(idx, { body: next })
-                            )
-                          }
-                          className="rounded bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
-                        >
-                          + {v}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <textarea
-                    ref={(el) => {
-                      followUpRefs.current[idx] = el;
-                    }}
-                    rows={5}
-                    value={f.body}
-                    onChange={(e) => updateFollowUp(idx, { body: e.target.value })}
-                    placeholder="Để trống thì email này không được gửi"
-                    className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
-                  />
-                </div>
-              ))}
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={addFollowUp}
-                  disabled={followUps.length >= MAX_FOLLOW_UPS}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Thêm email trong chuỗi
-                </button>
-                <span className="text-xs text-slate-500">
-                  Chuỗi {sendDays.length} email, gửi vào ngày {sendDays.join(', ')}. Nên dùng 3 email,
-                  tối đa {MAX_FOLLOW_UPS + 1}.
-                </span>
-              </div>
             </div>
           )}
 
