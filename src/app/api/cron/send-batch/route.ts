@@ -217,13 +217,14 @@ export async function GET(req: NextRequest) {
         const link = trackedLinkUrl(baseUrl, cl.id);
         const vars = { link_san: link, Link_San: link };
 
+        const customSubject = (step.subject_template || '').trim();
+        const isThreadReply = isFollowUp && !customSubject;
+
         let subject: string;
         let inReplyTo: string | undefined;
         let references: string[] | undefined;
-        if (isFollowUp) {
-          const original = stripReplyPrefix(
-            cl.thread_subject || parseTemplate(step.subject_template, lead, vars)
-          );
+        if (isThreadReply) {
+          const original = stripReplyPrefix(cl.thread_subject || '');
           subject = `Re: ${original}`;
           const prev = await query<{ message_id_header: string }>(
             `SELECT message_id_header FROM public.email_messages
@@ -234,7 +235,7 @@ export async function GET(req: NextRequest) {
           references = prev.map((p) => p.message_id_header);
           inReplyTo = references[references.length - 1];
         } else {
-          subject = parseTemplate(step.subject_template, lead, vars);
+          subject = parseTemplate(customSubject, lead, vars);
         }
         const bodyText = parseTemplate(step.body_template, lead, vars);
 
@@ -242,9 +243,8 @@ export async function GET(req: NextRequest) {
         const footer = buildFooter(lead.role_type, unsubscribeUrl(baseUrl, lead.id));
         const oneClick = oneClickUnsubscribeUrl(baseUrl, lead.id);
 
-        // Kiểu "chữ + nút bấm" chỉ dùng cho email mở đầu. Email nhắc là thư trả lời trong
-        // cùng hội thoại nên luôn gửi chữ thường.
-        const withButton = !campaign.plain_text_only && !isFollowUp;
+        // Nếu chiến dịch chọn "Chữ + nút bấm", áp dụng HTML gọn (không ảnh) cho toàn bộ chuỗi email
+        const withButton = !campaign.plain_text_only;
         const cta = withButton ? { text: campaign.cta_text || DEFAULT_CTA_TEXT, url: link } : null;
         const signature = account.signature || '';
         const mailText = buildEmailText({ body: bodyText, cta, signature, footer });
@@ -287,7 +287,7 @@ export async function GET(req: NextRequest) {
           await query("UPDATE public.leads SET status = 'contacted' WHERE id = $1", [lead.id]);
         }
 
-        let threadId = cl.thread_id;
+        let threadId = isThreadReply ? cl.thread_id : null;
         if (threadId) {
           await query('UPDATE public.email_threads SET last_message_at = now() WHERE id = $1', [threadId]);
         } else {
@@ -300,9 +300,14 @@ export async function GET(req: NextRequest) {
         }
         if (threadId) {
           await query(
-            `INSERT INTO public.email_messages (thread_id, message_id_header, direction, body_text, sent_at, status)
-             VALUES ($1, $2, 'outbound', $3, now(), 'sent')`,
-            [threadId, messageId, buildEmailText({ body: bodyText, cta, signature, footer: { text: '', html: '' } })]
+            `INSERT INTO public.email_messages (thread_id, message_id_header, direction, body_text, body_html, sent_at, status)
+             VALUES ($1, $2, 'outbound', $3, $4, now(), 'sent')`,
+            [
+              threadId,
+              messageId,
+              buildEmailText({ body: bodyText, cta, signature, footer: { text: '', html: '' } }),
+              mailHtml || '',
+            ]
           );
         }
 

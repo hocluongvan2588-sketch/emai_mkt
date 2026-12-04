@@ -155,8 +155,8 @@ export async function POST(req: NextRequest) {
           campaign.id,
           order,
           order === 1 ? 0 : Math.min(60, Math.max(1, Number(step.delay_days) || 1)),
-          // Email nhắc luôn gửi với tiêu đề "Re: <tiêu đề email đầu>" để nằm cùng hội thoại
-          order === 1 ? String(step.subject_template).slice(0, 500) : '',
+          // Bước 2+ có tiêu đề riêng thì gửi thành email mới; để trống thì gửi nối tiếp "Re: <tiêu đề email đầu>"
+          String(step.subject_template || '').trim().slice(0, 500),
           String(step.body_template).slice(0, 20000),
         ]
       );

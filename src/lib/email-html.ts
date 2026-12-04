@@ -1,8 +1,8 @@
 /**
  * Dựng email chiến dịch. Hai kiểu:
  * - Chữ thường: chỉ có bản text.
- * - Chữ + nút bấm: bản HTML gọn (chữ là chính, một nút, không ảnh) kèm bản text cho
- *   trình đọc thư không hiện HTML. Bố cục này đã được gửi thử và vào hộp thư chính.
+ * - Chữ + nút bấm: bản HTML gọn (chữ là chính, một nút, không ảnh, hỗ trợ đậm/nghiêng/danh sách)
+ *   kèm bản text cho trình đọc thư không hiện HTML.
  */
 
 export interface EmailCta {
@@ -27,21 +27,80 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Chữ thường -> các đoạn <p>, giữ xuống dòng, tự gắn link cho địa chỉ http(s). */
-export function textToHtml(text: string): string {
+function formatInlineHtml(rawLine: string): string {
+  let out = escapeHtml(rawLine);
+  // **in đậm**
+  out = out.replace(/\*\*([^\n*]+?)\*\*/g, '<strong>$1</strong>');
+  // *in nghiêng* (tránh nhầm phép nhân 2*3 hoặc dấu * đứng rời)
+  out = out.replace(/(^|[^\w*])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\w|\*)/g, '$1<em>$2</em>');
+  // Tự gắn link cho địa chỉ http(s)
+  out = out.replace(
+    /https?:\/\/[^\s<*]+[^\s<.,;:!?)\]'"]/g,
+    (url) => `<a href="${url}" style="color:#2563eb;">${url}</a>`
+  );
+  return out;
+}
+
+export function stripInlineFormatting(text: string): string {
   return text
-    .trim()
-    .split(/\n\s*\n/)
-    .map((para) => {
-      const inner = escapeHtml(para.trim())
-        .replace(
-          /https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g,
-          (url) => `<a href="${url}" style="color:#2563eb;">${url}</a>`
-        )
-        .replace(/\n/g, '<br>');
-      return `<p style="margin:0 0 16px 0;">${inner}</p>`;
-    })
-    .join('');
+    .replace(/\*\*([^\n*]+?)\*\*/g, '$1')
+    .replace(/(^|[^\w*])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\w|\*)/g, '$1$2');
+}
+
+/** Chữ thường + markdown nhẹ (**đậm**, *nghiêng*, - / 1. danh sách) -> HTML sạch cho email. */
+export function textToHtml(text: string): string {
+  const blocks = text.replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
+  const htmlParts: string[] = [];
+
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trimEnd());
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i].trim();
+      if (!line) {
+        i++;
+        continue;
+      }
+
+      if (/^[-*]\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          const content = lines[i].trim().replace(/^[-*]\s+/, '');
+          items.push(`<li style="margin:0 0 6px 0;">${formatInlineHtml(content)}</li>`);
+          i++;
+        }
+        htmlParts.push(`<ul style="margin:0 0 16px 0;padding-left:20px;">${items.join('')}</ul>`);
+        continue;
+      }
+
+      if (/^\d+\.\s+/.test(line)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          const content = lines[i].trim().replace(/^\d+\.\s+/, '');
+          items.push(`<li style="margin:0 0 6px 0;">${formatInlineHtml(content)}</li>`);
+          i++;
+        }
+        htmlParts.push(`<ol style="margin:0 0 16px 0;padding-left:20px;">${items.join('')}</ol>`);
+        continue;
+      }
+
+      const paraLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() !== '' &&
+        !/^[-*]\s+/.test(lines[i].trim()) &&
+        !/^\d+\.\s+/.test(lines[i].trim())
+      ) {
+        paraLines.push(formatInlineHtml(lines[i].trim()));
+        i++;
+      }
+      if (paraLines.length > 0) {
+        htmlParts.push(`<p style="margin:0 0 16px 0;">${paraLines.join('<br>')}</p>`);
+      }
+    }
+  }
+
+  return htmlParts.join('');
 }
 
 /** Chữ ký: dòng đầu in đậm (họ tên), các dòng sau màu xám. */
@@ -76,7 +135,7 @@ export function buildEmailText(opts: {
   signature?: string;
   footer: EmailFooter;
 }): string {
-  const parts = [opts.body.trim()];
+  const parts = [stripInlineFormatting(opts.body.trim())];
   if (opts.cta) parts.push(`${opts.cta.text}: ${opts.cta.url}`);
   if (opts.signature?.trim()) parts.push(opts.signature.trim());
   return parts.join('\n\n') + opts.footer.text;
