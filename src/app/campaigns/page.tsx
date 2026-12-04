@@ -18,10 +18,6 @@ import {
   AlertTriangle,
   Loader2,
   MousePointerClick,
-  Bold,
-  Italic,
-  List,
-  ListOrdered,
 } from 'lucide-react';
 import { Campaign, Lead, SendingAccount } from '@/lib/types';
 import { parseTemplate } from '@/lib/spintax';
@@ -29,6 +25,8 @@ import { LeadPicker } from '@/components/campaigns/LeadPicker';
 import { AddLeadsToCampaignModal } from '@/components/campaigns/AddLeadsToCampaignModal';
 import { ImportLeadsModal } from '@/components/leads/ImportLeadsModal';
 import { EmailPreview } from '@/components/campaigns/EmailPreview';
+import { RichEmailEditor, type RichEmailEditorHandle } from '@/components/campaigns/RichEmailEditor';
+import { htmlToPlainText } from '@/lib/email-html';
 import { DEFAULT_CTA_URL, normalizeCtaUrl } from '@/lib/cta';
 import { checkTemplates } from '@/lib/template-check';
 
@@ -85,83 +83,6 @@ const FOLLOW_UP_DEFAULTS_EN: FollowUp[] = [
 
 function stripRe(subject: string): string {
   return subject.replace(/^\s*((re|fw|fwd|aw|tr)\s*:\s*)+/i, '').trim();
-}
-
-type FormatKind = 'bold' | 'italic' | 'bullet' | 'numbered';
-
-function applyFormatToTextarea(
-  el: HTMLTextAreaElement | null,
-  currentValue: string,
-  kind: FormatKind,
-  onChange: (next: string) => void
-) {
-  if (!el) {
-    if (kind === 'bold') onChange(currentValue + '**chữ đậm**');
-    else if (kind === 'italic') onChange(currentValue + '*chữ nghiêng*');
-    else if (kind === 'bullet') onChange(currentValue + '\n- Mục 1\n- Mục 2');
-    else onChange(currentValue + '\n1. Mục 1\n2. Mục 2');
-    return;
-  }
-
-  const start = el.selectionStart ?? currentValue.length;
-  const end = el.selectionEnd ?? currentValue.length;
-  const selected = currentValue.slice(start, end);
-
-  let next = currentValue;
-  let caretStart = start;
-  let caretEnd = end;
-
-  if (kind === 'bold' || kind === 'italic') {
-    const marker = kind === 'bold' ? '**' : '*';
-    const placeholder = kind === 'bold' ? 'chữ đậm' : 'chữ nghiêng';
-    const inner = selected || placeholder;
-    const inserted = `${marker}${inner}${marker}`;
-    next = currentValue.slice(0, start) + inserted + currentValue.slice(end);
-    caretStart = start + marker.length;
-    caretEnd = caretStart + inner.length;
-  } else {
-    const lineStart = currentValue.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-    const lineEndIdx = currentValue.indexOf('\n', end);
-    const lineEnd = lineEndIdx === -1 ? currentValue.length : lineEndIdx;
-    const block = currentValue.slice(lineStart, lineEnd);
-    const lines = block ? block.split('\n') : ['Mục 1'];
-    const formatted = lines
-      .map((line, i) => {
-        const clean = line.replace(/^\s*(?:[-*]|\d+\.)\s+/, '');
-        return kind === 'bullet' ? `- ${clean || `Mục ${i + 1}`}` : `${i + 1}. ${clean || `Mục ${i + 1}`}`;
-      })
-      .join('\n');
-    next = currentValue.slice(0, lineStart) + formatted + currentValue.slice(lineEnd);
-    caretStart = lineStart;
-    caretEnd = lineStart + formatted.length;
-  }
-
-  onChange(next);
-  requestAnimationFrame(() => {
-    el.focus();
-    el.setSelectionRange(caretStart, caretEnd);
-  });
-}
-
-function insertTokenAtCursor(
-  el: HTMLTextAreaElement | null,
-  currentValue: string,
-  token: string,
-  onChange: (next: string) => void
-) {
-  if (!el) {
-    onChange(`${currentValue} ${token}`);
-    return;
-  }
-  const start = el.selectionStart ?? currentValue.length;
-  const end = el.selectionEnd ?? currentValue.length;
-  const next = currentValue.slice(0, start) + token + currentValue.slice(end);
-  const pos = start + token.length;
-  onChange(next);
-  requestAnimationFrame(() => {
-    el.focus();
-    el.setSelectionRange(pos, pos);
-  });
 }
 
 const TEMPLATES: Record<
@@ -286,7 +207,7 @@ export default function CampaignsPage() {
   const [followUps, setFollowUps] = useState<FollowUp[]>(() =>
     TEMPLATES.buyer.followUps.slice(0, 2).map((f) => ({ ...f }))
   );
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorRef = useRef<RichEmailEditorHandle | null>(null);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   // Định dạng email kiểu "chữ + nút bấm" dẫn tới trang sàn, hoặc chữ thường (áp dụng cho cả chuỗi)
   const [emailFormat, setEmailFormat] = useState<'button' | 'plain'>('button');
@@ -307,6 +228,7 @@ export default function CampaignsPage() {
         followUps.map((f) => ({ ...(to.followUps[prev.followUps.findIndex((d) => d.body === f.body)] || f) }))
       );
     }
+    setSpintaxPreview(null);
     setTargetType(next);
     setSelectedLeadIds(new Set()); // khách đã chọn thuộc đối tượng cũ
   };
@@ -328,7 +250,7 @@ export default function CampaignsPage() {
     setActiveStepIdx((cur) => Math.min(cur, nextLen));
     setSpintaxPreview(null);
   };
-  const activeFollowUps = followUps.filter((f) => f.body.trim());
+  const activeFollowUps = followUps.filter((f) => Boolean(htmlToPlainText(f.body).trim()));
   // Ngày gửi của từng tab (tính cả tab đang soạn dở) và của chuỗi thực tế sẽ gửi
   const allStepDays = followUps.reduce<number[]>(
     (days, f) => [...days, days[days.length - 1] + Math.max(1, f.delay || 1)],
@@ -407,12 +329,12 @@ export default function CampaignsPage() {
     };
     setSpintaxPreview({
       subject: parseTemplate(previewStep.subject, sampleLead),
-      body: parseTemplate(activeBody, sampleLead),
+      body: htmlToPlainText(parseTemplate(activeBody, sampleLead)),
     });
   };
 
   const insertVariable = (token: string) => {
-    insertTokenAtCursor(editorRef.current, activeBody, token, setActiveBody);
+    editorRef.current?.insertToken(token);
   };
 
   const toggleAccount = (id: string) => {
@@ -497,7 +419,9 @@ export default function CampaignsPage() {
   const missing: string[] = [];
   if (!name.trim()) missing.push('Đặt tên chiến dịch (bước 1)');
   if (selectedLeadIds.size === 0) missing.push('Chọn ít nhất một khách hàng (bước 1)');
-  if (!subject1.trim() || !body1.trim()) missing.push('Nhập tiêu đề và nội dung email mở đầu (bước 2)');
+  if (!subject1.trim() || !htmlToPlainText(body1).trim()) {
+    missing.push('Nhập tiêu đề và nội dung email mở đầu (bước 2)');
+  }
   if (emailFormat === 'button' && !ctaUrlValid) missing.push('Nhập đúng địa chỉ trang sàn cho nút bấm (bước 2)');
   if (selectedAccounts.length === 0) missing.push('Chọn ít nhất một hộp thư gửi (bước 3)');
 
@@ -698,7 +622,7 @@ export default function CampaignsPage() {
                 <div className="flex flex-wrap items-center gap-1.5">
                   {Array.from({ length: followUps.length + 1 }, (_, idx) => {
                     const isActive = safeStepIdx === idx;
-                    const isBlank = idx > 0 && !followUps[idx - 1].body.trim();
+                    const isBlank = idx > 0 && !htmlToPlainText(followUps[idx - 1].body).trim();
                     return (
                       <button
                         key={idx}
@@ -782,6 +706,7 @@ export default function CampaignsPage() {
                       <button
                         key={v}
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => insertVariable(v)}
                         className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-200"
                       >
@@ -809,51 +734,16 @@ export default function CampaignsPage() {
                 ) : (
                   <div className="mb-1" />
                 )}
-                <div className="mb-2 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
-                  <button
-                    type="button"
-                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'bold', setActiveBody)}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-white"
-                    title="In đậm (**chữ**)"
-                  >
-                    <Bold className="h-3.5 w-3.5" /> Đậm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'italic', setActiveBody)}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                    title="In nghiêng (*chữ*)"
-                  >
-                    <Italic className="h-3.5 w-3.5" /> Nghiêng
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'bullet', setActiveBody)}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                    title="Danh sách gạch đầu dòng (- mục)"
-                  >
-                    <List className="h-3.5 w-3.5" /> Gạch đầu dòng
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFormatToTextarea(editorRef.current, activeBody, 'numbered', setActiveBody)}
-                    className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
-                    title="Danh sách đánh số (1. mục)"
-                  >
-                    <ListOrdered className="h-3.5 w-3.5" /> Đánh số
-                  </button>
-                </div>
-                <textarea
+                <RichEmailEditor
                   ref={editorRef}
-                  rows={9}
+                  stepKey={`${targetType}-${safeStepIdx}-${followUps.length}`}
                   value={activeBody}
-                  onChange={(e) => setActiveBody(e.target.value)}
+                  onChange={setActiveBody}
                   placeholder={
                     safeStepIdx === 0
                       ? 'Nhập nội dung email mở đầu...'
                       : 'Nhập nội dung thư nhắc lại (để trống thì thư này không được gửi)...'
                   }
-                  className="w-full rounded-xl border border-slate-200 p-3 text-sm focus:border-blue-500 focus:outline-none"
                 />
                 <div className="mt-2.5 flex items-center justify-between">
                   <button

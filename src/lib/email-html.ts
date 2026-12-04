@@ -3,6 +3,9 @@
  * - Chữ thường: chỉ có bản text.
  * - Chữ + nút bấm: bản HTML gọn (chữ là chính, một nút, không ảnh, hỗ trợ đậm/nghiêng/danh sách)
  *   kèm bản text cho trình đọc thư không hiện HTML.
+ *
+ * Đầu vào `body` có thể là text/markdown nhẹ (**đậm**, *nghiêng*, - / 1. danh sách)
+ * hoặc HTML sạch từ trình soạn thảo (<p>, <br>, <strong>, <em>, <ul>, <ol>, <li>).
  */
 
 export interface EmailCta {
@@ -18,6 +21,7 @@ export interface EmailFooter {
 }
 
 const FONT = 'Arial,Helvetica,sans-serif';
+const RICH_HTML_TAG_RE = /<\/?(?:p|div|br|strong|b|em|i|ul|ol|li)\b[^>]*>/i;
 
 export function escapeHtml(s: string): string {
   return s
@@ -27,28 +31,147 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function decodeBasicEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function linkifyPlainSegment(escapedText: string): string {
+  return escapedText.replace(
+    /https?:\/\/[^\s<*]+[^\s<.,;:!?)\]'"]/g,
+    (url) => `<a href="${url}" style="color:#2563eb;">${url}</a>`
+  );
+}
+
 function formatInlineHtml(rawLine: string): string {
   let out = escapeHtml(rawLine);
+  // ***đậm + nghiêng***
+  out = out.replace(/\*\*\*([^\n*]+?)\*\*\*/g, '<strong><em>$1</em></strong>');
   // **in đậm**
   out = out.replace(/\*\*([^\n*]+?)\*\*/g, '<strong>$1</strong>');
   // *in nghiêng* (tránh nhầm phép nhân 2*3 hoặc dấu * đứng rời)
   out = out.replace(/(^|[^\w*])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\w|\*)/g, '$1<em>$2</em>');
   // Tự gắn link cho địa chỉ http(s)
-  out = out.replace(
-    /https?:\/\/[^\s<*]+[^\s<.,;:!?)\]'"]/g,
-    (url) => `<a href="${url}" style="color:#2563eb;">${url}</a>`
-  );
+  out = linkifyPlainSegment(out);
+  return out;
+}
+
+/** Chuyển HTML sạch từ trình soạn thảo thành văn bản thuần dễ đọc (giữ xuống dòng và danh sách). */
+export function htmlToPlainText(htmlOrText: string): string {
+  if (!htmlOrText) return '';
+  if (!RICH_HTML_TAG_RE.test(htmlOrText)) {
+    return htmlOrText;
+  }
+
+  let out = htmlOrText.replace(/\r\n/g, '\n');
+
+  // Chuyển <ol>...</ol> thành 1. 2. 3.
+  out = out.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_, inner: string) => {
+    let idx = 0;
+    const items = inner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (__, li: string) => {
+      idx++;
+      const clean = li.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim();
+      return `${idx}. ${clean}\n`;
+    });
+    return `\n${items}\n`;
+  });
+
+  // Chuyển <ul>...</ul> thành - ...
+  out = out.replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_, inner: string) => {
+    const items = inner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (__, li: string) => {
+      const clean = li.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim();
+      return `- ${clean}\n`;
+    });
+    return `\n${items}\n`;
+  });
+
+  out = out
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li)>/gi, '\n\n')
+    .replace(/<[^>]+>/g, '');
+
+  out = decodeBasicEntities(out);
+  out = out.replace(/\u00a0/g, ' ');
+  out = out.replace(/\n{3,}/g, '\n\n').trim();
   return out;
 }
 
 export function stripInlineFormatting(text: string): string {
-  return text
+  const plain = htmlToPlainText(text);
+  return plain
+    .replace(/\*\*\*([^\n*]+?)\*\*\*/g, '$1')
     .replace(/\*\*([^\n*]+?)\*\*/g, '$1')
     .replace(/(^|[^\w*])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?!\w|\*)/g, '$1$2');
 }
 
-/** Chữ thường + markdown nhẹ (**đậm**, *nghiêng*, - / 1. danh sách) -> HTML sạch cho email. */
+/**
+ * Chuẩn hóa HTML từ trình soạn thảo rich-text: chỉ giữ các thẻ an toàn
+ * (<p>, <br>, <strong>, <em>, <ul>, <ol>, <li>) và gắn style email gọn.
+ */
+function sanitizeRichHtmlToEmailHtml(rawHtml: string): string {
+  let html = rawHtml.replace(/\r\n/g, '\n').trim();
+
+  // Loại bỏ script/style nếu vô tình lọt vào
+  html = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+
+  // Chuẩn hóa thẻ <b> -> <strong>, <i> -> <em>, <div> -> <p>
+  html = html
+    .replace(/<b\b[^>]*>/gi, '<strong>')
+    .replace(/<\/b>/gi, '</strong>')
+    .replace(/<i\b[^>]*>/gi, '<em>')
+    .replace(/<\/i>/gi, '</em>')
+    .replace(/<div\b[^>]*>/gi, '<p>')
+    .replace(/<\/div>/gi, '</p>');
+
+  // Gỡ toàn bộ thẻ không thuộc whitelist nhưng giữ nội dung bên trong
+  html = html.replace(/<\/?([a-z0-9-]+)\b[^>]*>/gi, (full, tag: string) => {
+    const t = tag.toLowerCase();
+    if (!['p', 'br', 'strong', 'em', 'ul', 'ol', 'li'].includes(t)) return '';
+    if (t === 'br') return '<br>';
+    if (full.startsWith('</')) return `</${t}>`;
+    if (t === 'p') return '<p style="margin:0 0 16px 0;">';
+    if (t === 'ul') return '<ul style="margin:0 0 16px 0;padding-left:20px;">';
+    if (t === 'ol') return '<ol style="margin:0 0 16px 0;padding-left:20px;">';
+    if (t === 'li') return '<li style="margin:0 0 6px 0;">';
+    return `<${t}>`;
+  });
+
+  // Bỏ các đoạn <p> hoàn toàn trống ở đầu/cuối nếu chỉ có <br>
+  html = html.replace(/^(?:<p[^>]*>\s*(?:<br>)?\s*<\/p>\s*)+|(?:<p[^>]*>\s*(?:<br>)?\s*<\/p>\s*)+$/gi, '');
+
+  // Tự gắn link cho URL trần nằm ngoài thẻ HTML
+  html = html.replace(/(<[^>]+>)|([^<]+)/g, (_, tag: string, textPart: string) => {
+    if (tag) return tag;
+    return linkifyPlainSegment(textPart);
+  });
+
+  // Nếu có text trần nằm ngoài <p>/<ul>/<ol>, tách phần text trần đầu tiên (hoặc toàn bộ nếu không có block tag) vào <p>
+  if (!/^<(?:p|ul|ol)\b/i.test(html)) {
+    const firstBlockIdx = html.search(/<(?:p|ul|ol)\b/i);
+    if (firstBlockIdx === -1) {
+      html = `<p style="margin:0 0 16px 0;">${html}</p>`;
+    } else {
+      const leading = html.slice(0, firstBlockIdx).replace(/(?:<br>\s*)+$/i, '').trim();
+      const rest = html.slice(firstBlockIdx);
+      html = leading ? `<p style="margin:0 0 16px 0;">${leading}</p>${rest}` : rest;
+    }
+  }
+
+  return html;
+}
+
+/** Chữ thường + markdown nhẹ (**đậm**, *nghiêng*, - / 1. danh sách) hoặc HTML sạch -> HTML cho email. */
 export function textToHtml(text: string): string {
+  if (!text || !text.trim()) return '';
+  if (RICH_HTML_TAG_RE.test(text)) {
+    return sanitizeRichHtmlToEmailHtml(text);
+  }
+
   const blocks = text.replace(/\r\n/g, '\n').trim().split(/\n\s*\n/);
   const htmlParts: string[] = [];
 
