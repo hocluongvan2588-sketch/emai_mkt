@@ -127,3 +127,5 @@ Với `daily_limit = 30`, hộp thư đạt đủ hạn mức sau khoảng 2 tu�
 ## 9. Hộp thư đặt ở nhà cung cấp riêng (Tenten, Mắt Bão, Zoho...)
 
 Chọn **SMTP Riêng** khi thêm hộp thư, nhập máy chủ gửi/nhận, cổng (SMTP 465 hoặc 587, IMAP 993 hoặc 143) và tên đăng nhập. Nút **Kiểm tra kết nối** gọi `POST /api/accounts/test` (chỉ Admin) để đăng nhập thử SMTP và IMAP, không lưu gì. API chỉ nhận các cổng email thông dụng (SMTP 25, 465, 587, 2525; IMAP 143, 993).
+
+Lưu ý Zoho: gói Zoho miễn phí (Forever Free) không hỗ trợ IMAP/POP — SMTP vẫn gửi được nhưng đăng nhập IMAP luôn bị từ chối. Cần nâng cấp lên Zoho Mail Lite (~$1/user/tháng) và bật IMAP Access trong Zoho (Settings → Mail Accounts → IMAP Access); tài khoản bật xác minh 2 bước thì dùng Application-Specific Password. Khi kiểm tra kết nối IMAP gặp lỗi xác thực với máy chủ Zoho, hệ thống tự báo rõ nguyên nhân này thay vì lỗi chung "sai mật khẩu".

@@ -746,10 +746,20 @@ export default function GuidePage() {
               w={2880}
               h={2500}
             />
+            <Note>
+              Riêng hộp thư Zoho: gói miễn phí (Forever Free) không hỗ trợ IMAP nên hệ thống không nhận
+              được thư trả lời, dù gửi thư vẫn bình thường. Cần nâng cấp lên Zoho Mail Lite
+              (~$1/user/tháng), rồi vào Zoho Settings → Mail Accounts → IMAP Access để bật. Nếu tài
+              khoản bật xác minh 2 bước, dùng Application-Specific Password thay vì mật khẩu thường.
+              Máy chủ Zoho: smtp.zoho.com cổng 465 (SSL), imap.zoho.com cổng 993 (SSL) — nếu tài khoản
+              ở trung tâm dữ liệu khác (zoho.eu, zoho.in...), xem đúng tên máy chủ trong Zoho Settings →
+              Mail Accounts → Server Configuration Details.
+            </Note>
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 <b>Sai tên đăng nhập hoặc mật khẩu</b>: nhập lại mật khẩu, hoặc thử tên đăng nhập là
-                phần trước dấu @.
+                phần trước dấu @. Với Zoho, nếu SMTP kết nối được mà IMAP báo lỗi này thì khả năng cao
+                gói Zoho đang là gói miễn phí (không hỗ trợ IMAP) — xem lưu ý Zoho ở trên.
               </li>
               <li>
                 <b>Không tìm thấy máy chủ</b>: kiểm tra lại địa chỉ máy chủ, ví dụ thiếu chữ
