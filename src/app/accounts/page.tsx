@@ -713,6 +713,32 @@ export default function SendingAccountsPage() {
                     Lấy thông tin máy chủ trong email bàn giao hoặc trang quản trị của nhà cung cấp email (Tenten, Mắt Bão,
                     PA Việt Nam, Zoho...).
                   </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSmtpHost('smtp.zoho.com');
+                        setSmtpPort(465);
+                        setImapHost('imap.zoho.com');
+                        setImapPort(993);
+                        setTestResult(null);
+                      }}
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                    >
+                      Điền nhanh máy chủ Zoho
+                    </button>
+                    <span className="text-[11px] text-slate-400">
+                      smtp.zoho.com:465 · imap.zoho.com:993
+                    </span>
+                  </div>
+                  {(/(^|\.)zoho\.[a-z.]+$/i.test(smtpHost.trim()) || /(^|\.)zoho\.[a-z.]+$/i.test(imapHost.trim())) && (
+                    <div className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
+                      <b>Lưu ý Zoho:</b> gói Zoho miễn phí (Forever Free) không hỗ trợ IMAP — gửi thư (SMTP)
+                      vẫn được, nhưng hệ thống không nhận được thư trả lời. Cần nâng cấp lên Zoho Mail Lite
+                      (~$1/user/tháng), rồi vào Zoho Settings → Mail Accounts → IMAP Access để bật. Nếu tài
+                      khoản bật xác minh 2 bước, dùng Application-Specific Password thay vì mật khẩu thường.
+                    </div>
+                  )}
                   <div className="grid grid-cols-[1fr_6.5rem] gap-2">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700">Máy chủ gửi (SMTP)</label>

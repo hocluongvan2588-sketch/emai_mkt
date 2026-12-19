@@ -52,8 +52,15 @@ const HELP: Record<EmailProvider, Help> = {
     steps: [
       'Lấy địa chỉ máy chủ gửi (SMTP), máy chủ nhận (IMAP) và cổng trong email bàn giao hoặc trang quản trị của nhà cung cấp email (Tenten, Mắt Bão, PA Việt Nam, Zoho...).',
       'Nhập mật khẩu của hộp thư, rồi bấm Kiểm tra kết nối trước khi lưu.',
+      <>
+        Riêng <b>Zoho</b>: gói miễn phí (Forever Free) không hỗ trợ IMAP — gửi thư vẫn được nhưng không nhận
+        được thư trả lời. Cần nâng cấp lên Zoho Mail Lite (~$1/user/tháng) rồi bật IMAP Access trong Zoho
+        (Settings → Mail Accounts → IMAP Access). Nếu bật xác minh 2 bước, dùng Application-Specific Password.
+      </>,
     ],
-    links: [],
+    links: [
+      { label: 'Hướng dẫn IMAP của Zoho', href: 'https://www.zoho.com/mail/help/imap-access.html' },
+    ],
   },
 };
 

@@ -19,6 +19,21 @@ export interface CheckResult {
   error?: string;
 }
 
+/** Máy chủ Zoho (mọi trung tâm dữ liệu: zoho.com, zoho.eu, zoho.in...). */
+export function isZohoHost(host?: string | null): boolean {
+  return !!host && /(^|\.)zoho\.[a-z.]+$/i.test(host.trim());
+}
+
+/**
+ * Zoho gói miễn phí (Forever Free) khóa IMAP/POP: SMTP vẫn gửi được nhưng
+ * đăng nhập IMAP luôn bị từ chối, app cũ báo chung chung "sai mật khẩu" gây
+ * hiểu lầm. Trả về câu hướng dẫn đúng cách khắc phục thay vì lỗi chung.
+ */
+export const ZOHO_IMAP_AUTH_ERROR =
+  'Zoho từ chối đăng nhập IMAP. Gói Zoho miễn phí không hỗ trợ IMAP (chỉ dùng webmail) nên không nhận được thư trả lời qua hệ thống. ' +
+  'Cần nâng cấp lên Zoho Mail Lite (~$1/user/tháng), rồi vào Zoho Settings → Mail Accounts → IMAP Access để bật. ' +
+  'Nếu tài khoản bật xác minh 2 bước, dùng Application-Specific Password thay vì mật khẩu thường.';
+
 /** Đổi lỗi kỹ thuật thường gặp sang câu dễ hiểu. */
 export function explainMailError(err: unknown): string {
   const e = err as { code?: string; responseCode?: number; message?: string; authenticationFailed?: boolean };
@@ -133,6 +148,17 @@ export async function checkImap(cfg: MailboxConfig): Promise<CheckResult> {
     return { ok: true };
   } catch (err) {
     client.close();
+    const e = err as { code?: string; responseCode?: number; message?: string; authenticationFailed?: boolean };
+    const msg = e?.message || String(err);
+    const isAuth =
+      e?.code === 'EAUTH' ||
+      e?.responseCode === 535 ||
+      e?.authenticationFailed ||
+      /auth|login|password|credential/i.test(msg);
+    // Zoho gói miễn phí từ chối đăng nhập IMAP dù mật khẩu đúng (SMTP vẫn chạy)
+    if (isAuth && isZohoHost(cfg.imap_host)) {
+      return { ok: false, error: ZOHO_IMAP_AUTH_ERROR };
+    }
     return { ok: false, error: explainMailError(err) };
   }
 }
