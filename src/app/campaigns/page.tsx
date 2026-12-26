@@ -23,6 +23,7 @@ import { Campaign, Lead, SendingAccount } from '@/lib/types';
 import { parseTemplate } from '@/lib/spintax';
 import { LeadPicker } from '@/components/campaigns/LeadPicker';
 import { AddLeadsToCampaignModal } from '@/components/campaigns/AddLeadsToCampaignModal';
+import { CampaignDetailModal } from '@/components/campaigns/CampaignDetailModal';
 import { ImportLeadsModal } from '@/components/leads/ImportLeadsModal';
 import { EmailPreview } from '@/components/campaigns/EmailPreview';
 import { RichEmailEditor, type RichEmailEditorHandle } from '@/components/campaigns/RichEmailEditor';
@@ -177,6 +178,7 @@ export default function CampaignsPage() {
   // Import CSV mở từ trình tạo (wizard) hoặc từ hộp thoại thêm khách vào chiến dịch có sẵn
   const [importOpen, setImportOpen] = useState(false);
   const [addToCampaign, setAddToCampaign] = useState<Campaign | null>(null);
+  const [detailCampaign, setDetailCampaign] = useState<Campaign | null>(null);
   const [addSelected, setAddSelected] = useState<Set<string>>(new Set());
 
   const handleImported = async (emails: string[]) => {
@@ -1083,6 +1085,14 @@ export default function CampaignsPage() {
                   </div>
                 </div>
                 <button
+                  type="button"
+                  onClick={() => setDetailCampaign(camp)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Chi tiết
+                </button>
+                <button
                   onClick={() => {
                     setAddSelected(new Set());
                     setAddToCampaign(camp);
@@ -1117,6 +1127,13 @@ export default function CampaignsPage() {
           );
         })}
       </div>
+
+      {detailCampaign && (
+        <CampaignDetailModal
+          campaign={detailCampaign}
+          onClose={() => setDetailCampaign(null)}
+        />
+      )}
 
       {addToCampaign && (
         <AddLeadsToCampaignModal
