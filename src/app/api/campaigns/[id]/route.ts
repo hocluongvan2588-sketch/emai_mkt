@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
-import { isDatabaseConfigured, query } from '@/lib/db';
+import { getPool, isDatabaseConfigured, query } from '@/lib/db';
 import { ensureRuntimeSchema } from '@/lib/schema';
-import { isUuid } from '@/lib/campaign-leads';
+import { isUuid, uuidList } from '@/lib/campaign-leads';
+import { DEFAULT_CTA_TEXT, normalizeCtaUrl } from '@/lib/click-tracking';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireUser();
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const search = (url.searchParams.get('q') || '').trim().slice(0, 200);
     const offset = (page - 1) * pageSize;
 
-    const [steps, accounts, leadRows, totalRows] = await Promise.all([
+    const [steps, accounts, availableAccounts, leadRows, totalRows] = await Promise.all([
       query(
         `SELECT id, campaign_id, step_order, delay_days, subject_template, body_template
          FROM public.campaign_steps WHERE campaign_id = $1 ORDER BY step_order`,
@@ -49,6 +50,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         `SELECT id, email, sender_name, status FROM public.sending_accounts
          WHERE id = ANY($1::uuid[]) ORDER BY email`,
         [campaign.sending_account_ids || []]
+      ),
+      query(
+        `SELECT id, email, sender_name, status FROM public.sending_accounts
+         WHERE account_type = 'outreach_satellite' ORDER BY status, email`
       ),
       query(
         `SELECT cl.id AS campaign_lead_id, cl.lead_id, l.email, l.first_name, l.last_name,
@@ -85,6 +90,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       campaign,
       steps,
       accounts,
+      availableAccounts,
       leads: leadRows,
       total: Number(totalRows[0]?.total || 0),
       page,
@@ -93,5 +99,100 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   } catch (err) {
     console.error('GET /api/campaigns/[id] error:', err);
     return NextResponse.json({ error: 'Không tải được chi tiết chiến dịch' }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = await requireUser();
+  if (session instanceof NextResponse) return session;
+  if (!isDatabaseConfigured()) return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
+  const { id } = await params;
+  if (!isUuid(id)) return NextResponse.json({ error: 'Mã chiến dịch không hợp lệ' }, { status: 400 });
+
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return NextResponse.json({ error: 'Dữ liệu không hợp lệ' }, { status: 400 }); }
+
+  const name = String(body.name || '').trim();
+  const startHour = Number(body.start_hour);
+  const endHour = Number(body.end_hour);
+  const timezone = String(body.target_timezone || '').trim();
+  const scheduleDays = Array.isArray(body.schedule_days)
+    ? [...new Set(body.schedule_days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))]
+    : [];
+  const accountIds = uuidList(body.sending_account_ids, 100);
+  const steps = Array.isArray(body.steps) ? body.steps.slice(0, 10) as Record<string, unknown>[] : [];
+  const minDelay = Number(body.min_delay_seconds);
+  const maxDelay = Number(body.max_delay_seconds);
+  const plainTextOnly = Boolean(body.plain_text_only);
+  const ctaText = String(body.cta_text || DEFAULT_CTA_TEXT).trim().slice(0, 80);
+  const ctaUrl = plainTextOnly ? null : normalizeCtaUrl(body.cta_url);
+
+  if (!name) return NextResponse.json({ error: 'Tên chiến dịch không được để trống' }, { status: 400 });
+  if (!Number.isInteger(startHour) || !Number.isInteger(endHour) || startHour < 0 || endHour > 23 || startHour >= endHour) {
+    return NextResponse.json({ error: 'Khung giờ gửi không hợp lệ' }, { status: 400 });
+  }
+  if (!scheduleDays.length) return NextResponse.json({ error: 'Chọn ít nhất một ngày gửi' }, { status: 400 });
+  if (!accountIds.length) return NextResponse.json({ error: 'Chọn ít nhất một hộp thư gửi' }, { status: 400 });
+  if (!plainTextOnly && !ctaUrl) return NextResponse.json({ error: 'URL nút bấm không hợp lệ' }, { status: 400 });
+  if (!steps.length || !String(steps[0]?.subject_template || '').trim() || !String(steps[0]?.body_template || '').trim()) {
+    return NextResponse.json({ error: 'Email đầu tiên cần có tiêu đề và nội dung' }, { status: 400 });
+  }
+  if (!Number.isInteger(minDelay) || !Number.isInteger(maxDelay) || minDelay < 30 || maxDelay < minDelay || maxDelay > 86400) {
+    return NextResponse.json({ error: 'Khoảng nghỉ giữa các email không hợp lệ (tối thiểu 30 giây)' }, { status: 400 });
+  }
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+  } catch {
+    return NextResponse.json({ error: 'Múi giờ không hợp lệ' }, { status: 400 });
+  }
+  for (const [index, step] of steps.entries()) {
+    if (!String(step.body_template || '').trim()) return NextResponse.json({ error: `Email bước ${index + 1} chưa có nội dung` }, { status: 400 });
+    if (index === 0 && !String(step.subject_template || '').trim()) return NextResponse.json({ error: 'Email đầu tiên cần có tiêu đề' }, { status: 400 });
+  }
+
+  const pool = getPool();
+  if (!pool) return NextResponse.json({ error: 'Chưa cấu hình DATABASE_URL' }, { status: 500 });
+  const client = await pool.connect();
+  try {
+    await ensureRuntimeSchema();
+    await client.query('BEGIN');
+    const exists = await client.query('SELECT id FROM public.campaigns WHERE id = $1 FOR UPDATE', [id]);
+    if (!exists.rowCount) {
+      await client.query('ROLLBACK');
+      return NextResponse.json({ error: 'Không tìm thấy chiến dịch' }, { status: 404 });
+    }
+    const validAccounts = await client.query(
+      `SELECT id FROM public.sending_accounts WHERE id = ANY($1::uuid[]) AND account_type = 'outreach_satellite'`,
+      [accountIds]
+    );
+    if (validAccounts.rowCount !== accountIds.length) {
+      await client.query('ROLLBACK');
+      return NextResponse.json({ error: 'Một hoặc nhiều hộp thư gửi không hợp lệ' }, { status: 400 });
+    }
+    await client.query(
+      `UPDATE public.campaigns SET name = $2, sending_account_ids = $3, schedule_days = $4,
+       start_hour = $5, end_hour = $6, target_timezone = $7, min_delay_seconds = $8,
+       max_delay_seconds = $9, plain_text_only = $10, cta_text = $11, cta_url = $12,
+       updated_at = now() WHERE id = $1`,
+      [id, name.slice(0, 200), validAccounts.rows.map((r) => r.id), scheduleDays, startHour, endHour, timezone,
+        minDelay, maxDelay, plainTextOnly, plainTextOnly ? null : ctaText, ctaUrl]
+    );
+    await client.query('DELETE FROM public.campaign_steps WHERE campaign_id = $1', [id]);
+    for (const [index, step] of steps.entries()) {
+      await client.query(
+        `INSERT INTO public.campaign_steps (campaign_id, step_order, delay_days, subject_template, body_template)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, index + 1, index === 0 ? 0 : Math.min(60, Math.max(1, Number(step.delay_days) || 1)),
+          String(step.subject_template || '').trim().slice(0, 500), String(step.body_template || '').slice(0, 20000)]
+      );
+    }
+    await client.query('COMMIT');
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('PATCH /api/campaigns/[id] error:', err);
+    return NextResponse.json({ error: 'Không lưu được thay đổi chiến dịch' }, { status: 500 });
+  } finally {
+    client.release();
   }
 }
